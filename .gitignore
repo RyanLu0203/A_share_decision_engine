@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Environments and secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local analytical data and mutable state
+data/
+artifacts/
+logs/
+.local/
+*.parquet
+*.duckdb
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Provider payloads / model artifacts
+raw/
+bronze/
+silver/
+gold/
+snapshots/
+reports/
+models/
+checkpoints/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Frontend
+node_modules/
+.next/
+out/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
