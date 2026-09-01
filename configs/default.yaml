@@ -1,0 +1,125 @@
+schema_version: 1
+
+app:
+  timezone: Asia/Shanghai
+  decision_time: "08:30"
+  log_level: INFO
+
+storage:
+  data_root: data
+  artifacts_root: artifacts
+  state_db: data/state/decision_engine.sqlite3
+
+providers:
+  security_master:
+    primary: tushare
+    fallback: akshare
+  trading_calendar:
+    primary: tushare
+    fallback: baostock
+  daily_bar:
+    primary: tushare
+    fallback: akshare
+    cross_check: baostock
+  daily_indicator:
+    primary: tushare
+    fallback: akshare
+  adjustment_factor:
+    primary: tushare
+  announcements:
+    primary: exchange_and_cninfo
+  global_market:
+    primary: public_global_adapter
+  optional_paid:
+    ifind:
+      enabled: false
+      required_for_mvp: false
+
+universe:
+  markets: [SSE, SZSE, BSE]
+  exclude_suspended_on_decision_day: true
+  exclude_delisted_before_decision_day: true
+  exclude_listing_age_days_below: 120
+  exclude_st_for_candidate_ranking: true
+  minimum_median_turnover_cny_20d: 30000000
+  minimum_trading_days_60d: 45
+
+feature_policy:
+  winsorize_quantiles: [0.01, 0.99]
+  standardization: robust_cross_sectional_zscore
+  sector_neutralize_stock_scores: true
+  missing_value_policy: unavailable_not_zero
+
+market_regime:
+  version: regime_v0
+  weights:
+    trend: 0.25
+    breadth: 0.25
+    liquidity: 0.15
+    volatility_stress: 0.20
+    style_relative_strength: 0.10
+    external_risk: 0.05
+  exposure_bands:
+    RISK_ON: [0.70, 0.90]
+    SELECTIVE_RISK_ON: [0.50, 0.75]
+    NEUTRAL: [0.30, 0.55]
+    RISK_OFF: [0.10, 0.35]
+    STRESS: [0.00, 0.15]
+
+sector_rotation:
+  version: sector_score_v0
+  weights:
+    relative_strength: 0.30
+    breadth: 0.20
+    volume_and_turnover: 0.15
+    trend_quality: 0.15
+    earnings_momentum: 0.10
+    valuation: 0.05
+    catalyst_evidence: 0.05
+
+stock_discovery:
+  version: stock_score_v0
+  weights:
+    relative_strength: 0.22
+    trend_and_structure: 0.22
+    structural_low: 0.18
+    volume_quality: 0.12
+    fundamental_quality: 0.14
+    valuation: 0.06
+    catalyst_evidence: 0.06
+  top_k_for_deep_diagnosis: 30
+  top_k_for_daily_report: 10
+
+portfolio_policy:
+  version: portfolio_policy_v0
+  max_single_stock_weight: 0.15
+  max_sector_weight: 0.35
+  max_correlated_cluster_weight: 0.45
+  max_daily_turnover: 0.20
+  minimum_cash_buffer: 0.10
+  target_annualized_volatility: 0.18
+  drawdown_de_risk_levels:
+    - threshold: -0.08
+      exposure_multiplier: 0.80
+    - threshold: -0.12
+      exposure_multiplier: 0.60
+    - threshold: -0.18
+      exposure_multiplier: 0.35
+
+forecast:
+  horizons_trading_days: [3, 5, 10, 20]
+  benchmark: CSI_ALL_SHARE
+  primary_baseline: regularized_logistic_regression
+  challenger: lightgbm
+  calibration: isotonic_or_platt_selected_out_of_sample
+  minimum_train_years: 4
+
+reporting:
+  formats: [json, markdown]
+  include_data_health: true
+  include_invalidation_conditions: true
+  include_portfolio_fit: true
+
+# All score weights and thresholds are transparent research baselines, not
+# established alpha. Promotion requires walk-forward, cost-aware and
+# regime-stability evidence recorded under a new version.
