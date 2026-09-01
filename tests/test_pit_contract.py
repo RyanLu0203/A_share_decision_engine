@@ -1,12 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
+import pydantic
 import pytest
-from pydantic import ValidationError
 
 from ashare_decision_engine.data import PITMetadata
-
-
-UTC = timezone.utc
 
 
 def test_record_after_decision_time_is_not_eligible() -> None:
@@ -39,7 +36,7 @@ def test_unknown_availability_is_fail_closed() -> None:
 
 def test_invalid_observation_ingestion_order_is_rejected() -> None:
     now = datetime(2026, 9, 1, 1, 0, tzinfo=UTC)
-    with pytest.raises(ValidationError):
+    with pytest.raises(pydantic.ValidationError):
         PITMetadata(
             event_time=now - timedelta(days=1),
             available_at=now - timedelta(hours=1),

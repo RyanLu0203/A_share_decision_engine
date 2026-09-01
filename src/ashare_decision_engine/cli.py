@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import platform
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -15,6 +16,9 @@ app = typer.Typer(
     help="Daily A-share data, market, stock and portfolio decision engine.",
     no_args_is_help=True,
 )
+
+ConfigOption = Annotated[Path, typer.Option(help="Project YAML path.")]
+RootOption = Annotated[Path | None, typer.Option(help="Repository root override.")]
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -40,8 +44,8 @@ def version() -> None:
 
 @app.command("init-local")
 def init_local(
-    config: Path = typer.Option(Path("configs/default.yaml"), help="Project YAML path."),
-    root: Path | None = typer.Option(None, help="Repository root override."),
+    config: ConfigOption = Path("configs/default.yaml"),
+    root: RootOption = None,
 ) -> None:
     """Create gitignored local data, state and artifact directories."""
 
@@ -55,8 +59,8 @@ def init_local(
 
 @app.command()
 def doctor(
-    config: Path = typer.Option(Path("configs/default.yaml"), help="Project YAML path."),
-    root: Path | None = typer.Option(None, help="Repository root override."),
+    config: ConfigOption = Path("configs/default.yaml"),
+    root: RootOption = None,
 ) -> None:
     """Report bootstrap readiness without contacting any data provider."""
 

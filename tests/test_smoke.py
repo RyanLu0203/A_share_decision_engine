@@ -1,15 +1,14 @@
 from pathlib import Path
 
-from ashare_decision_engine import __version__
+import ashare_decision_engine
 from ashare_decision_engine.config import load_settings
 from ashare_decision_engine.storage import LakeLayout
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_package_version_is_declared() -> None:
-    assert __version__ == "0.1.0"
+    assert ashare_decision_engine.__version__ == "0.1.0"
 
 
 def test_default_configuration_loads() -> None:
