@@ -69,7 +69,7 @@ jobs:
         run: >-
           uv run --no-sync python scripts/ci_test_shards.py
           --family core --shard ${{ matrix.shard }} --shards 4 --
-          -n 2 --dist worksteal -x
+          -n 2 --dist loadfile -x --durations=20 --durations-min=1
           --cov=ashare_decision_engine
           --cov-report=
           --cov-fail-under=0

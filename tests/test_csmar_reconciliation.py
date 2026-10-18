@@ -7,6 +7,7 @@ from decimal import Decimal, localcontext
 
 import httpx
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from ashare_decision_engine.cli import app
@@ -24,6 +25,7 @@ from ashare_decision_engine.data.providers.csmar_status import (
 )
 from ashare_decision_engine.storage import csmar_reconciliation as storage
 from ashare_decision_engine.storage.csmar_suspension_samples import store_evidence
+from test_csmar import cli_error_colors as cli_error_colors
 from test_csmar import db as db
 from test_csmar import native
 from test_csmar import postgres_database as postgres_database
@@ -296,12 +298,14 @@ def test_explicit_recapture_preserves_old_batch_and_replays_new_evidence(db, tmp
     assert not replayed["policy_use_authorized"]
 
 
-def test_recapture_requires_explicit_network_before_any_probe(monkeypatch):
+def test_recapture_requires_explicit_network_before_any_probe(monkeypatch, cli_error_colors):
     from ashare_decision_engine.orchestration import csmar_reconciliation as operations
 
     monkeypatch.setattr(operations, "recapture_sample", lambda *a: pytest.fail("network not authorized"))
     result = CliRunner().invoke(app, ["csmar", "probe-reconciliation", "a" * 64, "b" * 64])
-    assert result.exit_code != 0 and "--allow-network" in result.output
+    assert result.exit_code == 2
+    assert ("\x1b[" in result.output) is cli_error_colors
+    assert "pass --allow-network" in unstyle(result.output)
 
 
 @pytest.mark.parametrize("failure", ["expired", "changed_count"])

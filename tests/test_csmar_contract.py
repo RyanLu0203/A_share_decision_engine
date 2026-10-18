@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from ashare_decision_engine.cli import app
@@ -15,6 +16,7 @@ from ashare_decision_engine.data.csmar import observations
 from ashare_decision_engine.data.providers.csmar import FIELDS, CsmarClient, CsmarError
 from ashare_decision_engine.storage import csmar_contract as storage
 from ashare_decision_engine.storage.csmar import import_api_rows
+from test_csmar import cli_error_colors as cli_error_colors
 from test_csmar import db as db
 from test_csmar import native
 from test_csmar import postgres_database as postgres_database
@@ -132,13 +134,15 @@ def test_offline_audit_binds_sql_and_private_evidence_without_mutating_batch(db,
         storage.audit_batch(db, tmp_path, batch["batch_id"], sha)
 
 
-def test_unreviewed_manual_and_network_without_optin_are_rejected(tmp_path):
+def test_unreviewed_manual_and_network_without_optin_are_rejected(tmp_path, cli_error_colors):
     with pytest.raises(ValueError):
         evidence(manual_sha256="f"*64)
     with pytest.raises(ValueError):
         storage.store_evidence(tmp_path, evidence(), b"not the pinned manual")
     result = CliRunner().invoke(app, ["csmar", "probe-contract", "a"*64])
-    assert result.exit_code != 0 and "--allow-network" in result.output
+    assert result.exit_code == 2
+    assert ("\x1b[" in result.output) is cli_error_colors
+    assert "pass --allow-network" in unstyle(result.output)
 
 
 def test_decimal_context_does_not_change_economics_checks():

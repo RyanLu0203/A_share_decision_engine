@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 import psycopg
 import pytest
+from click import unstyle
 from psycopg import sql
 from typer.testing import CliRunner
 
@@ -180,10 +181,23 @@ def test_session_symlink_refused(tmp_path):
         save_token(tmp_path, "synthetic-only")
 
 
-def test_cli_requires_explicit_network():
+@pytest.fixture(params=[False, True], ids=["plain", "color"])
+def cli_error_colors(request, monkeypatch):
+    import typer.rich_utils
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", request.param)
+    monkeypatch.setattr(typer.rich_utils, "COLOR_SYSTEM", "standard" if request.param else None)
+    monkeypatch.setattr("ashare_decision_engine.interfaces.csmar_cli._root",
+                        lambda *_: pytest.fail("unauthorized command reached private source setup"))
+    return request.param
+
+
+def test_cli_requires_explicit_network(cli_error_colors):
     result = CliRunner().invoke(app, ["csmar", "check-access"])
-    assert result.exit_code != 0
-    assert "--allow-network" in result.output
+    assert result.exit_code == 2
+    assert ("\x1b[" in result.output) is cli_error_colors
+    assert "pass --allow-network" in unstyle(result.output)
 
 
 def test_login_never_prints_credentials(monkeypatch, tmp_path):

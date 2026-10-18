@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from click import unstyle
 from pypdf import PdfReader, PdfWriter
 from typer.testing import CliRunner
 
@@ -21,6 +22,7 @@ from ashare_decision_engine.storage.bronze import load_bronze_result
 from ashare_decision_engine.storage.event_text import pdf_pages
 from ashare_decision_engine.storage.layout import LakeLayout
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
+from test_csmar import cli_error_colors as cli_error_colors
 from test_csmar import db as db
 from test_csmar import postgres_database as postgres_database
 from test_event_text import pdf_fixture
@@ -315,6 +317,8 @@ def test_postgres_and_bronze_source_replay_never_registers_canonical_fundamental
         storage.store_evidence(db, tmp_path, value)
 
 
-def test_capture_cli_requires_explicit_network_opt_in():
+def test_capture_cli_requires_explicit_network_opt_in(cli_error_colors):
     result = CliRunner().invoke(app, ["csmar", "capture-public-statements", "a" * 64, "b" * 64])
-    assert result.exit_code == 2 and "--allow-network" in result.output
+    assert result.exit_code == 2
+    assert ("\x1b[" in result.output) is cli_error_colors
+    assert "pass --allow-network" in unstyle(result.output)

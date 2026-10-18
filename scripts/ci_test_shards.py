@@ -1,14 +1,15 @@
-"""Stable exhaustive pytest-node sharding with a fresh test process.
+"""Exhaustive, count-balanced pytest-module sharding with a fresh process.
 
 Forecast modules run with ML extras in their own job. All other modules,
 including tests whose names mention forecasts, belong to the core family.
+Keeping a module in one shard preserves its expensive shared data fixtures;
+xdist loadfile keeps that same module on one worker inside the shard.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import io
 import json
 import subprocess
@@ -49,8 +50,16 @@ def main() -> int:
         return int(code)
     if len(collection.nodeids) != len(set(collection.nodeids)):
         raise ValueError("pytest collection produced duplicate node identities")
-    selected = [node for node in collection.nodeids
-        if int.from_bytes(hashlib.sha256(node.encode()).digest()[:8], "big") % args.shards == args.shard]
+    by_module: dict[str, list[str]] = {}
+    for node in collection.nodeids:
+        by_module.setdefault(node.split("::", 1)[0], []).append(node)
+    buckets: list[list[str]] = [[] for _ in range(args.shards)]
+    # Largest modules first, deterministic path/shard tie-breaks. Balance the
+    # number of cases without splitting module-scoped fixture preparation.
+    for module in sorted(by_module, key=lambda path: (-len(by_module[path]), path)):
+        bucket = min(range(args.shards), key=lambda index: (len(buckets[index]), index))
+        buckets[bucket].extend(by_module[module])
+    selected = sorted(buckets[args.shard])
     if args.list_only:
         print(json.dumps(selected))
         return 0
