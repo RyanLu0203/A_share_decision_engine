@@ -192,6 +192,36 @@ def replay_normalized_statements(normalization_sha: str, root: Root = None) -> N
     typer.echo(json.dumps(receipt, sort_keys=True))
 
 
+@app.command("register-public-statements")
+def register_public_statements(normalization_sha: str, root: Root = None) -> None:
+    """Register two native statements and their six-fact Silver version separately."""
+    from ashare_decision_engine.storage.cninfo_registration import register_original_income
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = register_original_income(connection, resolved, normalization_sha)
+    except Exception as error:
+        _fail(error)
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-statement-registration")
+def replay_statement_registration(registration_sha: str, root: Root = None) -> None:
+    """Replay exact registered native/fact counts without modifying operational state."""
+    from ashare_decision_engine.storage.cninfo_registration import replay_income_registration
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_income_registration(connection, resolved, registration_sha)
+    except Exception as error:
+        _fail(error)
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
 @app.command("ingest-announcements")
 def ingest_announcements(csmar_probe_sha: str, allow_network: bool = False, root: Root = None) -> None:
     """Match a bounded CSMAR announcement query to official metadata and actual PDFs."""

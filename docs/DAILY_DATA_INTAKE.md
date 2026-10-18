@@ -43,6 +43,37 @@ not remove the fundamental admission blocker, produce a complete P3 snapshot,
 or authorize a P9 decision. Source intake must not substitute six generated
 facts for two received provider statements.
 
+### Registering the source-to-fact projection
+
+```bash
+uv run --no-sync ashare-decision csmar register-public-statements NORMALIZATION_SHA256
+uv run --no-sync ashare-decision csmar replay-statement-registration REGISTRATION_SHA256
+```
+
+The distinct `cninfo.original-income.native-to-facts-registration.v1` policy
+first replays the complete original normalization, native PostgreSQL/Bronze
+capture, dictionary, six typed Silver facts and readable report. Counts cannot
+be passed by the caller. The source run records `expected/received/accepted=2`
+native statements, while its dataset-version row independently records six
+canonical facts. The ordinary one-to-one registration API still rejects this
+two-to-six projection. Both entrypoints share the existing transactional
+lineage, count-conservation, immutable-version and monotonic-watermark checks.
+No operational schema migration or analytical SQL row copy is introduced.
+
+The immutable registration receipt binds both counts and all source/normalization
+references. Source observation and normalization ingestion retain their original
+actual clocks; late registration has its own actual completion clock. A crash
+after SQL commit can recover the same receipt from the persisted completion
+identity. Offline registration replay uses read-only operational state, rejects
+missing or changed SQL records, and does not recreate watermarks or roll a newer
+head back to an older version. A transaction failure cannot partially register a
+dataset or complete the source run.
+
+This registers a verified original-income projection. Financial correction
+population, full source acceptance and the complete eleven-input P3 decision
+closure remain unaccepted. Registration does not change the original
+normalization receipt's flags, backdate availability, or authorize decisions.
+
 ## CSMAR trading admission
 
 ```bash

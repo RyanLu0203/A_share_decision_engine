@@ -69,7 +69,11 @@ class DatasetRegistryConflictError(DatasetRegistryError):
 
 @dataclass(frozen=True, slots=True)
 class ProviderRunStart:
-    """Non-secret metadata recorded before a provider request begins."""
+    """Non-secret source-run identity with an explicit acquisition clock.
+
+    A source-preserving adapter may register an already captured run later,
+    using its immutable observation evidence rather than inventing a new fetch.
+    """
 
     run_id: str
     provider: str
@@ -444,6 +448,37 @@ def register_published_dataset(
 ) -> DatasetRegistrationResult:
     """Atomically complete a primary run, register a version, and advance watermark."""
 
+    return _register_reference_dataset(
+        connection, published, data_root=data_root, primary_run_id=primary_run_id,
+        ended_at=ended_at, received_rows=received_rows, accepted_rows=accepted_rows,
+        rejected_rows=rejected_rows,
+        primary_source_schema_fingerprint=primary_source_schema_fingerprint,
+        last_successful_event_date=last_successful_event_date,
+    )
+
+
+def _register_reference_dataset(
+    connection: StateConnection,
+    published: PublishedSilverDataset,
+    *,
+    data_root: Path,
+    primary_run_id: str,
+    ended_at: datetime,
+    received_rows: int,
+    accepted_rows: int,
+    rejected_rows: int,
+    primary_source_schema_fingerprint: str,
+    last_successful_event_date: date,
+    projected_native_rows: int | None = None,
+) -> DatasetRegistrationResult:
+    """Shared transaction, after a source-specific adapter's exact replay.
+
+    The public one-to-one entrypoint never supplies projected_native_rows.
+    Only a source-bound projection registration may distinguish accepted
+    native rows from the canonical manifest's independently verified row count.
+    All lineage, count conservation and watermark checks remain common.
+    """
+
     if type(last_successful_event_date) is not date:
         raise ValueError("last_successful_event_date must be a date")
     counts = _validated_counts(
@@ -458,8 +493,11 @@ def register_published_dataset(
     )
     normalized_end = _require_aware_utc(ended_at, field_name="ended_at")
     manifest = published.manifest
-    if accepted_rows != manifest.row_count:
-        raise DatasetRegistryError("accepted_rows must equal the published manifest row_count")
+    if projected_native_rows is None:
+        if accepted_rows != manifest.row_count:
+            raise DatasetRegistryError("accepted_rows must equal the published manifest row_count")
+    elif type(projected_native_rows) is not int or projected_native_rows <= 0 or accepted_rows != projected_native_rows:
+        raise DatasetRegistryError("accepted_rows must equal replayed native projection rows")
     if not (manifest.min_date <= last_successful_event_date <= manifest.max_date):
         raise DatasetRegistryError(
             "last_successful_event_date must fall within the published date bounds"
