@@ -176,6 +176,16 @@ P3_DATASET_RESOLVER_VERSIONS: Final[Mapping[DatasetName, str]] = MappingProxyTyp
 )
 
 
+def p3_dataset_versions(dataset: DatasetName, schema_version: str) -> tuple[str, str]:
+    """Select the explicitly admitted cash epoch without changing v1 hashes."""
+    from ashare_decision_engine.data.qualified_cash_actions import QUALIFIED_CASH_SCHEMA_VERSION
+
+    if dataset is DatasetName.CORPORATE_ACTION and schema_version == QUALIFIED_CASH_SCHEMA_VERSION:
+        return ("decision-snapshot.corporate_action.qualified-cash.reader.v2",
+                "decision-snapshot.corporate_action.qualified-cash.resolver.v2")
+    return P3_DATASET_READER_VERSIONS[dataset], P3_DATASET_RESOLVER_VERSIONS[dataset]
+
+
 class _StrictFrozenContract(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -606,7 +616,8 @@ class DecisionInputSnapshot(_StrictFrozenContract):
                 raise ValueError(
                     f"{binding.dataset.value} artifact was created after decision_time"
                 )
-            if binding.reader_version != P3_DATASET_READER_VERSIONS[binding.dataset]:
+            reader, resolver = p3_dataset_versions(binding.dataset, binding.schema_version)
+            if binding.reader_version != reader:
                 raise ValueError(
                     f"{binding.dataset.value} reader_version is not admitted by v1"
                 )
@@ -615,8 +626,7 @@ class DecisionInputSnapshot(_StrictFrozenContract):
                     f"{binding.dataset.value} projection uses a different decision_time"
                 )
             if (
-                binding.projection.resolver_version
-                != P3_DATASET_RESOLVER_VERSIONS[binding.dataset]
+                binding.projection.resolver_version != resolver
             ):
                 raise ValueError(
                     f"{binding.dataset.value} resolver_version is not admitted by v1"

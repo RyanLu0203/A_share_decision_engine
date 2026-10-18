@@ -132,9 +132,48 @@ The dedicated typed Parquet publisher/loader use a registered singleton spec,
 strict pre-Arrow checks, domain reconstruction, exact quality comparison,
 lineage clocks and manifest/file hashes. The original v1 model bytes, Arrow
 fingerprint and uniform-date requirement are preserved; v1 readers reject v2.
-This model/storage capability does not by itself normalize real economic
-action identities or revision chains, register a live dataset, change P3
-source acceptance, or calculate settlement, tax, adjustment factors or returns.
+The model/storage contract alone grants no source acceptance or settlement,
+tax, adjustment-factor or return calculation authority.
+
+### Observed cash implementation input
+
+```bash
+uv run --no-sync ashare-decision csmar normalize-public-actions CAPTURE_SHA PLAN_SHA APPROVAL_SHA
+uv run --no-sync ashare-decision csmar replay-normalized-actions NORMALIZATION_SHA
+uv run --no-sync ashare-decision csmar register-public-actions NORMALIZATION_SHA
+uv run --no-sync ashare-decision csmar replay-action-registration REGISTRATION_SHA
+```
+
+These offline commands replay the existing four implementation notices, four
+original plans and two annual shareholder resolutions. Exact issuer, original
+plan-document IDs, fiscal/current-event amounts, share basis, complete text
+pins, source metadata and governance clauses bind each implementation snapshot.
+The annual current distribution is distinct from the cumulative full-year or
+already paid interim amount. Interim plans explicitly use delegated board
+approval; an annual shareholder resolution is not invented for them.
+
+`cninfo.000001-first-observed-implementation-bundle.v1` records the actual
+complete-bundle assembly clock after every retained parent observation. Native
+download clocks remain unchanged. Canonical availability and observation use
+that conservative assembly clock; ingestion uses the later normalization
+clock. Revision zero means the first **observed complete implementation**,
+not the earliest historical authored version. Original plan-document IDs are
+source action anchors within this closed profile. The six governance documents
+are supporting evidence, never additional full action snapshots or inferred
+proposed/approved revisions.
+
+The complete bundle is preserved in PostgreSQL and Bronze; four qualified
+canonical rows are published in immutable Silver. Operational registration
+records four received/accepted native snapshots and four canonical actions.
+Replay requires the original parent source, SQL, Bronze, Silver, exact lineage,
+report and committed registry rows, without repairing missing state. Source
+revision/correction-population acceptance remains false.
+
+P3 explicitly dispatches the v2 manifest to its qualified loader, resolver and
+schema-specific projection hash, including an empty selected projection. The
+v1 reader/resolver and hashes stay unchanged. This supports one corporate-action
+input; the factory still requires all eleven datasets and independently bound
+expected-universe evidence before creating a complete research snapshot.
 
 ## CSMAR trading admission
 

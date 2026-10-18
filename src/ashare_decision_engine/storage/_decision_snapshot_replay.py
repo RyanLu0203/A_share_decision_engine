@@ -42,6 +42,7 @@ from ashare_decision_engine.data.decision_snapshot import (
     ProjectionScopeKind,
     ResolvedProjectionBinding,
     create_projection_scope,
+    p3_dataset_versions,
 )
 from ashare_decision_engine.data.expected_universe import ExpectedUniverseSnapshot
 from ashare_decision_engine.data.fundamentals import (
@@ -56,6 +57,10 @@ from ashare_decision_engine.data.industry_membership import (
 from ashare_decision_engine.data.industry_taxonomy import (
     IndustryTaxonomyNode,
     industry_taxonomy_at,
+)
+from ashare_decision_engine.data.qualified_cash_actions import (
+    QualifiedCashActionRecord,
+    qualified_cash_actions_at,
 )
 from ashare_decision_engine.data.quality import DataQualityError
 from ashare_decision_engine.data.security_master import SecurityMasterRecord
@@ -113,6 +118,10 @@ from ashare_decision_engine.storage.market import (
     canonical_market_table_content_hash,
 )
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
+from ashare_decision_engine.storage.qualified_cash_actions import (
+    QUALIFIED_CASH_ACTION_HISTORY_SPEC,
+    load_qualified_cash_history,
+)
 from ashare_decision_engine.storage.reference import (
     load_industry_membership_history,
     load_industry_taxonomy,
@@ -155,6 +164,13 @@ _SILVER_SPECS: Final[dict[DatasetName, ReferenceDatasetSpec]] = {
     DatasetName.SECURITY_MASTER: SECURITY_MASTER_HISTORY_SPEC,
     DatasetName.TRADING_CALENDAR: TRADING_CALENDAR_SPEC,
 }
+
+
+def _silver_spec(dataset: DatasetName, schema_version: str) -> ReferenceDatasetSpec:
+    spec = _SILVER_SPECS[dataset]
+    if dataset is DatasetName.CORPORATE_ACTION and schema_version == QUALIFIED_CASH_ACTION_HISTORY_SPEC.schema_version:
+        return QUALIFIED_CASH_ACTION_HISTORY_SPEC
+    return spec
 
 @dataclass(frozen=True, slots=True)
 class DecisionSnapshotSource:
@@ -214,6 +230,7 @@ class ReplayedProjection:
     row_count: int
     content_sha256: str
     rows: tuple[BaseModel, ...] | pa.Table
+    schema_version: str | None = None
 
     def __post_init__(self) -> None:
         _require_storage_construction_token(self._construction_token)
@@ -248,9 +265,16 @@ class ReplayedProjection:
             raise DecisionSnapshotIntegrityError(
                 "replayed domain projection does not match its retained rows"
             )
+        schema = self.schema_version or _SILVER_SPECS[self.dataset].schema_version
+        if schema != _silver_spec(self.dataset, schema).schema_version:
+            raise DecisionSnapshotIntegrityError("replayed domain projection schema is not admitted")
+        if self.dataset is DatasetName.CORPORATE_ACTION and any(
+            getattr(record, "schema_version", None) != schema for record in self.rows
+        ):
+            raise DecisionSnapshotIntegrityError("corporate projection rows differ from their explicit schema")
         expected = _domain_projection_hash(
             dataset=self.dataset,
-            schema_version=_SILVER_SPECS[self.dataset].schema_version,
+            schema_version=schema,
             records=self.rows,
         )
         if expected != self.content_sha256:
@@ -417,6 +441,7 @@ def _replay_explicit_sources(
             continue
         loaded = silver_inputs[dataset]
         manifest = loaded.manifest
+        reader, resolver = p3_dataset_versions(dataset, manifest.schema_version)
         dataset_bindings.append(
             DatasetArtifactBinding(
                 dataset=dataset,
@@ -426,12 +451,12 @@ def _replay_explicit_sources(
                 manifest_sha256=loaded.binding_source.reference.sha256,
                 dataset_version=manifest.dataset_version,
                 schema_version=manifest.schema_version,
-                reader_version=P3_DATASET_READER_VERSIONS[dataset],
+                reader_version=reader,
                 artifact_created_at=manifest.created_at,
                 effective_quality=manifest.quality.status,
                 projection=ResolvedProjectionBinding(
                     decision_time=cutoff,
-                    resolver_version=P3_DATASET_RESOLVER_VERSIONS[dataset],
+                    resolver_version=resolver,
                     scope=scopes[dataset],
                     projected_row_count=projection.row_count,
                     projected_content_sha256=projection.content_sha256,
@@ -457,7 +482,6 @@ def _load_silver_input(
     source: DecisionSnapshotSource,
     decision_time: datetime,
 ) -> _LoadedSilverInput:
-    spec = _SILVER_SPECS[source.dataset]
     manifest_path = _resolve_silver_reference(layout, source.reference)
     try:
         loaded = load_manifest(
@@ -470,6 +494,7 @@ def _load_silver_input(
             f"{source.dataset.value} Silver manifest failed exact replay: {error}"
         ) from error
     manifest = loaded.manifest
+    spec = _silver_spec(source.dataset, manifest.schema_version)
     if (
         manifest.dataset is not source.dataset
         or manifest.schema_version != spec.schema_version
@@ -500,6 +525,7 @@ def _load_silver_input(
         source.dataset,
         manifest_path=manifest_path,
         manifest_sha256=source.reference.sha256,
+        schema_version=manifest.schema_version,
     )
     _require_history_causal_to_artifact(
         records,
@@ -518,6 +544,7 @@ def _load_typed_silver_records(
     *,
     manifest_path: Path,
     manifest_sha256: str,
+    schema_version: str,
 ) -> tuple[BaseModel, ...]:
     values: tuple[BaseModel, ...]
     try:
@@ -564,7 +591,7 @@ def _load_typed_silver_records(
         elif dataset is DatasetName.CORPORATE_ACTION:
             values = cast(
                 tuple[BaseModel, ...],
-                load_corporate_action_history(
+                (load_qualified_cash_history if schema_version == QUALIFIED_CASH_ACTION_HISTORY_SPEC.schema_version else load_corporate_action_history)(
                     manifest_path,
                     expected_manifest_sha256=manifest_sha256,
                 ),
@@ -775,10 +802,12 @@ def _domain_projections(
         tuple[FundamentalFactRecord, ...],
         silver_inputs[DatasetName.FUNDAMENTAL_PIT].records,
     )
-    corporate_records = cast(
-        tuple[CorporateActionRecord, ...],
-        silver_inputs[DatasetName.CORPORATE_ACTION].records,
-    )
+    corporate_input = silver_inputs[DatasetName.CORPORATE_ACTION]
+    corporate_selected: tuple[CorporateActionRecord, ...] | tuple[QualifiedCashActionRecord, ...]
+    if corporate_input.manifest.schema_version == QUALIFIED_CASH_ACTION_HISTORY_SPEC.schema_version:
+        corporate_selected = qualified_cash_actions_at(cast(tuple[QualifiedCashActionRecord, ...], corporate_input.records), decision_time, symbols=universe.symbols) if universe.symbols else ()
+    else:
+        corporate_selected = corporate_actions_at(cast(tuple[CorporateActionRecord, ...], corporate_input.records), decision_time, symbols=universe.symbols) if universe.symbols else ()
     announcement_records = cast(
         tuple[AnnouncementDocumentMetadata, ...],
         silver_inputs[DatasetName.ANNOUNCEMENT].records,
@@ -880,11 +909,7 @@ def _domain_projections(
     if universe_symbols:
         corporate_projection = tuple(
             record
-            for record in corporate_actions_at(
-                corporate_records,
-                decision_time,
-                symbols=universe_symbols,
-            )
+            for record in corporate_selected
             if _in_shanghai_range(
                 record.announced_at,
                 profile.symbol_history_start_date,
@@ -938,10 +963,11 @@ def _domain_projections(
             row_count=len(rows),
             content_sha256=_domain_projection_hash(
                 dataset=dataset,
-                schema_version=_SILVER_SPECS[dataset].schema_version,
+                schema_version=silver_inputs[dataset].manifest.schema_version,
                 records=rows,
             ),
             rows=rows,
+            schema_version=silver_inputs[dataset].manifest.schema_version,
         )
         for dataset, rows in rows_by_dataset.items()
     }

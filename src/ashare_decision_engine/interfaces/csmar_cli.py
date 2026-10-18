@@ -182,6 +182,66 @@ def _fail_public_action_source() -> None:
     raise typer.Exit(1) from None
 
 
+@app.command("normalize-public-actions")
+def normalize_public_actions(capture_sha: str, plan_sha: str, approval_sha: str, root: Root = None) -> None:
+    """Publish four qualified observed snapshots from existing private source evidence."""
+    from ashare_decision_engine.storage.cninfo_cash_history import publish_observed_cash
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = publish_observed_cash(connection, resolved, capture_sha, plan_sha, approval_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-normalized-actions")
+def replay_normalized_actions(normalization_sha: str, root: Root = None) -> None:
+    """Read-only source, SQL, Bronze, qualified Silver and report replay."""
+    from ashare_decision_engine.storage.cninfo_cash_history import replay_observed_cash
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_observed_cash(connection, resolved, normalization_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("register-public-actions")
+def register_public_actions(normalization_sha: str, root: Root = None) -> None:
+    """Register the four replayed candidate snapshots without source-acceptance authority."""
+    from ashare_decision_engine.storage.cninfo_cash_registration import register_observed_cash
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = register_observed_cash(connection, resolved, normalization_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-action-registration")
+def replay_action_registration(registration_sha: str, root: Root = None) -> None:
+    """Read-only operational registry replay; never repairs missing rows."""
+    from ashare_decision_engine.storage.cninfo_cash_registration import replay_cash_registration
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_cash_registration(connection, resolved, registration_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
 @app.command("capture-public-statements")
 def capture_public_statements(annual_metadata_sha: str, interim_metadata_sha: str, allow_network: bool = False, root: Root = None) -> None:
     """Capture two reviewed official financial PDFs; store native source evidence only."""

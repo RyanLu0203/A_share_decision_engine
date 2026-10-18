@@ -2318,7 +2318,13 @@ def _verify_published_manifest(
     elif manifest.dataset is DatasetName.FUNDAMENTAL_PIT:
         domain_spec = FUNDAMENTAL_FACT_PIT_SPEC
     elif manifest.dataset is DatasetName.CORPORATE_ACTION:
-        domain_spec = CORPORATE_ACTION_HISTORY_SPEC
+        from ashare_decision_engine.storage.qualified_cash_actions import (
+            QUALIFIED_CASH_ACTION_HISTORY_SPEC,
+        )
+
+        domain_spec = (QUALIFIED_CASH_ACTION_HISTORY_SPEC
+                       if manifest.schema_version == QUALIFIED_CASH_ACTION_HISTORY_SPEC.schema_version
+                       else CORPORATE_ACTION_HISTORY_SPEC)
     elif manifest.dataset is DatasetName.ANNOUNCEMENT:
         domain_spec = ANNOUNCEMENT_METADATA_HISTORY_SPEC
 
