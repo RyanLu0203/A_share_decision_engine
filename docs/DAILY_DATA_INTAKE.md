@@ -117,6 +117,33 @@ The native field subset is explicit: row coverage does not establish complete
 indicator coverage or formal source acceptance. Security master, independent
 expected universe, all eleven P3 inputs and daily decisions/reviews remain gates.
 
+## Observed public price changes
+
+```bash
+uv run --no-sync ashare-decision csmar derive-public-price-returns FACTOR_NORMALIZATION_SHA256 DECISION_TIME_ISO8601
+uv run --no-sync ashare-decision csmar replay-public-price-returns FEATURE_SHA256
+```
+
+The knowledge cutoff is required, timezone-aware and no later than the actual
+clock. Publication replays the original observed quote/factor receipts, source
+SQL, native pages, pinned documents and independent calendar before opening their
+two exact canonical heads. It derives the distinct
+`baostock-observed-back-price-ratio.v1` price-change feature across the entire
+retained scope. The first observation remains a null anchor. All other values
+use the previous actual unadjusted close and corresponding native factor, never
+the exchange reference `pre_close`. Both source scopes must match exactly.
+
+The independent typed feature Parquet, complete manifest and readable report
+are immutable and replayable. Missing source, Parquet or report bytes cause a
+read-only failure; an exact retry does not repair a completed artifact. Partial
+publication can resume deterministically at the same explicit cutoff. SQL stores
+no derived rows and no source head or watermark advances. This policy describes
+provider-adjusted price changes only, with no investor total-return, account
+return or execution authority. Existing Tushare returns and P4/P5 factories are
+unchanged; full P3, accepted source selection and daily decisions remain gated.
+The six-place percentage display in the report also fixes half-even rounding,
+so changing the caller's Decimal rounding mode cannot change replayed bytes.
+
 ## Original bank-income normalization
 
 After the reviewed public-statement capture has been replayed, these commands

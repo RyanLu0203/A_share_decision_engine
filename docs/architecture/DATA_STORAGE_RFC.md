@@ -265,6 +265,39 @@ price at which a backtest or portfolio may execute. It is not yet independently 
 corporate-action ledger, published as Gold, backed by a persistent DuckDB database or validated
 against live provider access.
 
+### 5.2.3 Observed provider adjusted-price-change feature
+
+The separate `provider_adjusted_price_return.v1` schema and
+`baostock-observed-back-price-ratio.v1` policy consume verified canonical bars
+and factors with the exact same symbol/date keys and provider. Each current
+unadjusted close times its native back-price factor is compared with the previous
+actual close times its factor. `pre_close` is unused. Observation gaps retain
+their actual previous date, and the first observation has a null anchor.
+The fixed 64-digit Decimal calculation rounds only the final decimal fraction
+to `1e-12` with half-even rounding; invalid, unmatched or unrepresentable inputs
+fail the whole request. All four contributing source clocks remain bounded by
+the explicit knowledge cutoff, with derived clocks taking their maxima.
+
+Its factory-only batch has a distinct type, schema and price-change field; it
+does not change the Tushare v1 transform, its metadata, P4/P5 consumer contracts
+or their promotion conditions. Provider-adjusted price changes do not attest
+investor distribution returns, dividend reinvestment, tax, payment, cash flows
+or account NAV.
+
+The observed-source publisher first replays the exact PostgreSQL/native/
+document/calendar/Parquet closure of the retained quote and factor normalizations.
+That profile proves official-session coverage; the generic canonical arithmetic
+alone makes no such coverage claim. Derived rows are stored only in immutable
+Gold Parquet with content-addressed manifests and a readable report. The manifest
+binds both source receipts and heads, the explicit decision time, complete fixed
+policy, schema/content identities, code provenance, quality and byte references.
+Read-only replay rebuilds the canonical feature from the same source closure and
+requires exact stored rows and report bytes. Exact retries check the completed
+manifest first and never repair missing evidence. No operational registry,
+watermark, full eleven-input P3 closure or decision journal is changed. Artifacts
+remain research-only with `policy_use_authorized=false` and
+`investor_total_return_attested=false`.
+
 ### 5.3 Gold — versioned analytical products
 
 Gold contains:

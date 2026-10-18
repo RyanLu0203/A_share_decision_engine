@@ -289,6 +289,42 @@ def _fail_public_indicator_source() -> None:
     raise typer.Exit(1) from None
 
 
+@app.command("derive-public-price-returns")
+def derive_public_price_returns(factor_sha: str, decision_time: str, root: Root = None) -> None:
+    """Publish observed provider price changes at an explicit knowledge cutoff."""
+    from ashare_decision_engine.data.providers.baostock_observed import source_clock
+    from ashare_decision_engine.storage.postgres import connect
+    from ashare_decision_engine.storage.provider_price_returns import publish_observed_price_returns
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = publish_observed_price_returns(connection, resolved, factor_sha, source_clock(decision_time))
+    except Exception:
+        _fail_public_price_returns()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-public-price-returns")
+def replay_public_price_returns(feature_sha: str, root: Root = None) -> None:
+    """Read-only price-change source, feature Parquet and report replay."""
+    from ashare_decision_engine.storage.postgres import connect
+    from ashare_decision_engine.storage.provider_price_returns import replay_observed_price_returns
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_observed_price_returns(connection, resolved, feature_sha)
+    except Exception:
+        _fail_public_price_returns()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+def _fail_public_price_returns() -> None:
+    typer.echo("Public price-return operation failed; check retained source evidence, cutoff or PostgreSQL. Details withheld.", err=True)
+    raise typer.Exit(1) from None
+
+
 @app.command("normalize-public-actions")
 def normalize_public_actions(capture_sha: str, plan_sha: str, approval_sha: str, root: Root = None) -> None:
     """Publish four qualified observed snapshots from existing private source evidence."""
