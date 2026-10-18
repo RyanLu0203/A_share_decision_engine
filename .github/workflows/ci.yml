@@ -15,7 +15,9 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Complete immutable-closure replay exceeded 40m on a hosted runner at 96%.
+    # Retain every test and the aggregate coverage gate; allow the replay to finish.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
