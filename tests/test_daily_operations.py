@@ -1301,7 +1301,12 @@ def test_retry_is_bounded_and_only_retries_explicit_transient_failures(
 def test_build_failure_journal_preserves_completed_normalize_attempt(
     daily_case: _DailyCase,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    # Keep the expensive immutable input closure, but give this failure run its
+    # own mutable journal so module sharing and collection order cannot leak it.
+    layout = replace(daily_case.layout, state_db=tmp_path / "build-failure.sqlite3")
+    shared_before = daily_case.layout.state_db.read_bytes() if daily_case.layout.state_db.exists() else None
     request = daily_case.request.model_copy(
         update={"code_version": "git.daily-operations-build-failure-test"}
     )
@@ -1317,7 +1322,7 @@ def test_build_failure_journal_preserves_completed_normalize_attempt(
     start = datetime(2026, 9, 6, 3, tzinfo=UTC)
     result = run_daily(
         request,
-        layout=daily_case.layout,
+        layout=layout,
         settings=daily_case.settings,
         clock=_clock(start, start + timedelta(seconds=1)),
     )
@@ -1334,7 +1339,7 @@ def test_build_failure_journal_preserves_completed_normalize_attempt(
         stage_by_name[DailyStage.BUILD_FEATURES].failure_category,
     ) == (StageStatus.FAILED, 1, FailureCategory.INTEGRITY)
 
-    with sqlite3.connect(daily_case.layout.state_db) as connection:
+    with sqlite3.connect(layout.state_db) as connection:
         attempts = connection.execute(
             """
             SELECT job_name, attempt_no, status, failure_category
@@ -1347,3 +1352,5 @@ def test_build_failure_journal_preserves_completed_normalize_attempt(
         ("build-features", 1, "FAILED", "INTEGRITY"),
         ("publish-report", 1, "SUCCESS", None),
     ]
+    shared_after = daily_case.layout.state_db.read_bytes() if daily_case.layout.state_db.exists() else None
+    assert shared_after == shared_before
