@@ -8,10 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -21,7 +29,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -59,15 +67,39 @@ jobs:
 
       - name: Pytest
         run: >-
-          uv run --no-sync pytest
-          -n 4 --dist worksteal
-          -k "not forecast"
+          uv run --no-sync python scripts/ci_test_shards.py
+          --family core --shard ${{ matrix.shard }} --shards 4 --
+          -n 2 --dist worksteal -x
           --cov=ashare_decision_engine
-          --cov-report=term-missing
-          --cov-fail-under=75
+          --cov-report=
+          --cov-fail-under=0
+          --junitxml=quality-results.xml
+
+      - name: Preserve shard coverage
+        if: always()
+        run: |
+          mkdir -p coverage-data
+          if [ -f .coverage ]; then cp .coverage coverage-data/.coverage.quality-${{ matrix.shard }}; fi
+
+      - name: Upload shard coverage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-quality-${{ matrix.shard }}
+          path: coverage-data/
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload failure details
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-results-${{ matrix.shard }}
+          path: quality-results.xml
+          retention-days: 7
 
   forecast:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -90,8 +122,61 @@ jobs:
       - name: Forecast focused tests
         run: >-
           uv run --no-sync pytest -q
-          tests/test_config.py tests/test_forecast_*.py
-          -k forecast
+          tests/test_forecast_*.py -x
           --cov=ashare_decision_engine.forecast
           --cov-report=term-missing
           --cov-fail-under=75
+
+      - name: Preserve Forecast coverage
+        if: always()
+        run: |
+          mkdir -p coverage-data
+          if [ -f .coverage ]; then cp .coverage coverage-data/.coverage.forecast; fi
+
+      - name: Upload Forecast coverage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-forecast
+          path: coverage-data/
+          include-hidden-files: true
+          retention-days: 7
+
+  coverage:
+    needs: [quality, forecast]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.14"
+          enable-cache: true
+
+      - name: Install coverage runtime
+        run: uv sync --locked --extra dev --no-editable
+
+      - name: Download all successful test coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-*
+          path: coverage-data
+          merge-multiple: true
+
+      - name: Require complete coverage artifacts
+        run: |
+          for shard in 0 1 2 3; do test -f "coverage-data/.coverage.quality-$shard"; done
+          test -f coverage-data/.coverage.forecast
+
+      - name: Enforce aggregate coverage
+        run: |
+          uv run --no-sync coverage combine coverage-data
+          uv run --no-sync coverage report --fail-under=75
