@@ -111,6 +111,31 @@ history, operational run/watermark, full P3 closure or decision authority is
 created by this source-evidence boundary. Canonical payment-channel semantics
 and revision coverage remain separate admission work.
 
+### Qualified cash schedule contract
+
+The separate `corporate_action_cash_qualified.v2` epoch supports cash-only
+snapshots with a complete source-declared partition of payees. One depository
+channel covers all entitled holders, or its explicit named-holder complement
+is paired with the same named issuer-direct population. Overlap, missing
+populations, coercible input types and a legacy universal payment-date value
+are rejected. Dates before the ex-date are invalid.
+
+An issuer-direct date omitted from the complete source is explicitly
+`not_stated_in_complete_source`, stays null, and produces an AMBER warning.
+It never inherits the depository date. An implementation announcement keeps
+that lifecycle; a completed snapshot requires declared dates for every channel.
+Proposed/approved snapshots may still lack a payment schedule and remain
+incomplete. Point-in-time selection switches whole revisions, never individual
+terms or dates.
+
+The dedicated typed Parquet publisher/loader use a registered singleton spec,
+strict pre-Arrow checks, domain reconstruction, exact quality comparison,
+lineage clocks and manifest/file hashes. The original v1 model bytes, Arrow
+fingerprint and uniform-date requirement are preserved; v1 readers reject v2.
+This model/storage capability does not by itself normalize real economic
+action identities or revision chains, register a live dataset, change P3
+source acceptance, or calculate settlement, tax, adjustment factors or returns.
+
 ## CSMAR trading admission
 
 ```bash

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -324,7 +324,7 @@ class CorporateActionSchedule(BaseModel):
         return self
 
 
-class CorporateActionRecord(BaseModel):
+class _CorporateActionRecord(BaseModel):
     """One complete source-backed revision of an economic action.
 
     ``source_action_id`` must be a stable identifier supplied by the selected
@@ -339,7 +339,7 @@ class CorporateActionRecord(BaseModel):
         validate_default=True,
     )
 
-    schema_version: Literal["corporate_action_pit.v1"] = CORPORATE_ACTION_SCHEMA_VERSION
+    schema_version: str
     symbol: Annotated[str, Field(pattern=r"^\d{6}\.(?:SH|SZ|BJ)$")]
     security_class: Literal["ordinary_a_share"] = "ordinary_a_share"
     source_action_id: Annotated[str, Field(min_length=1, max_length=256)]
@@ -541,12 +541,15 @@ class CorporateActionRecord(BaseModel):
             CorporateActionLifecycleStatus.IMPLEMENTATION_ANNOUNCED,
             CorporateActionLifecycleStatus.COMPLETED,
         }:
-            missing = _missing_implementation_schedule(self.action_kind, term_types, schedule)
+            missing = self._missing_implementation_fields(term_types)
             if missing:
                 raise ValueError(
                     "implementation/completed snapshot lacks source-declared schedule: "
                     + ", ".join(missing)
                 )
+
+    def _missing_implementation_fields(self, term_types: tuple[str, ...]) -> tuple[str, ...]:
+        return _missing_implementation_schedule(self.action_kind, term_types, self.schedule)
 
     @property
     def action_key(self) -> tuple[str, str]:
@@ -557,10 +560,22 @@ class CorporateActionRecord(BaseModel):
         return (*self.action_key, self.revision_id)
 
 
+class CorporateActionRecord(_CorporateActionRecord):
+    """V1 atomic snapshot with the original uniform-payment schedule contract."""
+
+    schema_version: Literal["corporate_action_pit.v1"] = CORPORATE_ACTION_SCHEMA_VERSION
+
+
 def validate_corporate_action_history(
     records: Iterable[CorporateActionRecord],
 ) -> QualityReport:
     """Validate complete revision chains without selecting or merging actions."""
+    return _validate_action_history(records, CorporateActionRecord)
+
+
+def _validate_action_history(
+    records: Iterable[_CorporateActionRecord], model_type: type[_CorporateActionRecord],
+) -> QualityReport:
 
     materialized = tuple(records)
     issues: list[QualityIssue] = []
@@ -573,17 +588,17 @@ def validate_corporate_action_history(
             )
         )
 
-    canonical_records: list[CorporateActionRecord] = []
+    canonical_records: list[_CorporateActionRecord] = []
     for candidate in materialized:
-        canonical, validation_issues = _defensively_revalidate_record(candidate)
+        canonical, validation_issues = _revalidate_action_record(candidate, model_type)
         issues.extend(validation_issues)
         if canonical is not None:
             canonical_records.append(canonical)
 
-    by_primary_key: dict[tuple[str, str, str], list[CorporateActionRecord]] = defaultdict(list)
-    by_action: dict[tuple[str, str], list[CorporateActionRecord]] = defaultdict(list)
-    by_document_id: dict[str, list[CorporateActionRecord]] = defaultdict(list)
-    by_document_reference: dict[str, list[CorporateActionRecord]] = defaultdict(list)
+    by_primary_key: dict[tuple[str, str, str], list[_CorporateActionRecord]] = defaultdict(list)
+    by_action: dict[tuple[str, str], list[_CorporateActionRecord]] = defaultdict(list)
+    by_document_id: dict[str, list[_CorporateActionRecord]] = defaultdict(list)
+    by_document_reference: dict[str, list[_CorporateActionRecord]] = defaultdict(list)
     for record in canonical_records:
         by_primary_key[record.primary_key].append(record)
         by_action[record.action_key].append(record)
@@ -665,11 +680,7 @@ def validate_corporate_action_history(
                 CorporateActionLifecycleStatus.PROPOSED,
                 CorporateActionLifecycleStatus.APPROVED,
             }
-            and _missing_implementation_schedule(
-                latest.action_kind,
-                tuple(term.term_type for term in latest.terms),
-                latest.schedule,
-            )
+            and latest._missing_implementation_fields(tuple(term.term_type for term in latest.terms))
         ):
             issues.append(
                 _issue(
@@ -702,25 +713,32 @@ def corporate_actions_at(
     result is historical source state only; it is not a portfolio instruction.
     """
 
+    return _actions_at(records, decision_time, symbols=symbols, model_type=CorporateActionRecord)
+
+
+def _actions_at[RecordT: _CorporateActionRecord](
+    records: Iterable[RecordT], decision_time: datetime, *, symbols: Iterable[str] | None,
+    model_type: type[RecordT],
+) -> tuple[RecordT, ...]:
     normalized_decision_time = _require_aware_utc(decision_time)
     normalized_symbols = _materialize_symbols(symbols)
     materialized = tuple(records)
-    validate_corporate_action_history(materialized).raise_for_errors()
-    reconstructed: list[CorporateActionRecord] = []
+    _validate_action_history(materialized, model_type).raise_for_errors()
+    reconstructed: list[RecordT] = []
     for record in materialized:
-        canonical, validation_issues = _defensively_revalidate_record(record)
+        canonical, validation_issues = _revalidate_action_record(record, model_type)
         if canonical is None or validation_issues:
             raise AssertionError("validated corporate-action records failed reconstruction")
         reconstructed.append(canonical)
     canonical_records = tuple(reconstructed)
 
     symbol_set = set(normalized_symbols) if normalized_symbols is not None else None
-    by_action: dict[tuple[str, str], list[CorporateActionRecord]] = defaultdict(list)
+    by_action: dict[tuple[str, str], list[RecordT]] = defaultdict(list)
     for record in canonical_records:
         if symbol_set is None or record.symbol in symbol_set:
             by_action[record.action_key].append(record)
 
-    selected: list[CorporateActionRecord] = []
+    selected: list[RecordT] = []
     for action_key in sorted(by_action):
         eligible = tuple(
             record
@@ -745,7 +763,7 @@ def corporate_actions_at(
 
 def _validate_revision_chain(
     action_key: tuple[str, str],
-    revisions: list[CorporateActionRecord],
+    revisions: Sequence[_CorporateActionRecord],
 ) -> list[QualityIssue]:
     issues: list[QualityIssue] = []
     sequences = tuple(record.revision_sequence for record in revisions)
@@ -922,9 +940,9 @@ def _validate_revision_chain(
 
 
 def _selected_action_conflicts(
-    selected: Iterable[CorporateActionRecord],
+    selected: Iterable[_CorporateActionRecord],
 ) -> tuple[QualityIssue, ...]:
-    slots: dict[tuple[str, str, date], list[CorporateActionRecord]] = defaultdict(list)
+    slots: dict[tuple[str, str, date], list[_CorporateActionRecord]] = defaultdict(list)
     for record in selected:
         if record.lifecycle_status is CorporateActionLifecycleStatus.CANCELLED:
             continue
@@ -951,7 +969,7 @@ def _selected_action_conflicts(
     return tuple(issues)
 
 
-def _term_event_anchor(record: CorporateActionRecord, term_type: str) -> date | None:
+def _term_event_anchor(record: _CorporateActionRecord, term_type: str) -> date | None:
     if term_type in {"cash_dividend", "stock_dividend", "capitalization", "rights_issue"}:
         return record.schedule.ex_entitlement_date
     return record.schedule.conversion_effective_date
@@ -1001,8 +1019,14 @@ def _materialize_symbols(symbols: Iterable[str] | None) -> tuple[str, ...] | Non
 def _defensively_revalidate_record(
     candidate: object,
 ) -> tuple[CorporateActionRecord | None, tuple[QualityIssue, ...]]:
-    record_key = _defensive_record_key(candidate)
-    if type(candidate) is not CorporateActionRecord:
+    return _revalidate_action_record(candidate, CorporateActionRecord)
+
+
+def _revalidate_action_record[RecordT: _CorporateActionRecord](
+    candidate: object, model_type: type[RecordT],
+) -> tuple[RecordT | None, tuple[QualityIssue, ...]]:
+    record_key = _defensive_record_key(candidate, model_type)
+    if type(candidate) is not model_type or not isinstance(candidate, _CorporateActionRecord):
         return None, (
             _issue(
                 "corporate_action.invalid_record",
@@ -1012,7 +1036,7 @@ def _defensively_revalidate_record(
             ),
         )
     try:
-        canonical = CorporateActionRecord.model_validate(
+        canonical = model_type.model_validate(
             candidate.model_dump(mode="python", warnings=False)
         )
     except (ValidationError, TypeError, ValueError):
@@ -1030,7 +1054,7 @@ def _defensively_revalidate_record(
 
 
 def _defensive_lineage_issues(
-    candidate: CorporateActionRecord,
+    candidate: _CorporateActionRecord,
     *,
     record_key: tuple[str, str, str],
 ) -> tuple[QualityIssue, ...]:
@@ -1081,8 +1105,10 @@ def _defensive_lineage_issues(
     return tuple(issues)
 
 
-def _defensive_record_key(candidate: object) -> tuple[str, str, str]:
-    if type(candidate) is not CorporateActionRecord:
+def _defensive_record_key(
+    candidate: object, model_type: type[_CorporateActionRecord] = CorporateActionRecord,
+) -> tuple[str, str, str]:
+    if type(candidate) is not model_type or not isinstance(candidate, _CorporateActionRecord):
         return ("<invalid>", "<invalid>", "<invalid>")
     return (
         candidate.symbol if type(candidate.symbol) is str else "<invalid>",
@@ -1099,20 +1125,20 @@ def _is_canonical_symbol(symbol: str) -> bool:
     return len(symbol) == 9 and symbol[:6].isdigit() and symbol[6:] in {".SH", ".SZ", ".BJ"}
 
 
-def _selected_sort_key(record: CorporateActionRecord) -> tuple[str, str]:
+def _selected_sort_key(record: _CorporateActionRecord) -> tuple[str, str]:
     return record.action_key
 
 
-def _revision_sort_key(record: CorporateActionRecord) -> tuple[int, datetime, str]:
+def _revision_sort_key(record: _CorporateActionRecord) -> tuple[int, datetime, str]:
     return (record.revision_sequence, record.announced_at, record.revision_id)
 
 
-def _record_key(record: CorporateActionRecord) -> tuple[str, str, str]:
+def _record_key(record: _CorporateActionRecord) -> tuple[str, str, str]:
     return (record.symbol, record.source_action_id, record.revision_id)
 
 
 def _document_id_evidence(
-    record: CorporateActionRecord,
+    record: _CorporateActionRecord,
 ) -> tuple[
     CorporateActionSourceAuthority,
     str,
@@ -1136,7 +1162,7 @@ def _document_id_evidence(
 
 
 def _document_reference_evidence(
-    record: CorporateActionRecord,
+    record: _CorporateActionRecord,
 ) -> tuple[
     CorporateActionSourceAuthority,
     str,

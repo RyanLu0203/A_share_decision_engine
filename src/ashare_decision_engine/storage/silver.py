@@ -774,6 +774,13 @@ def _require_registered_domain_spec(spec: ReferenceDatasetSpec) -> None:
     """Reject shadow specs for datasets with a registered domain validator."""
 
     official = _REGISTERED_DOMAIN_SPECS.get(spec.dataset)
+    if spec.dataset is DatasetName.CORPORATE_ACTION and spec is not official:
+        from ashare_decision_engine.storage.qualified_cash_actions import (
+            QUALIFIED_CASH_ACTION_HISTORY_SPEC,
+        )
+
+        if spec is QUALIFIED_CASH_ACTION_HISTORY_SPEC:
+            return
     if official is not None and spec is not official:
         raise SilverStorageError(
             f"{spec.dataset.value} storage requires "
@@ -873,6 +880,30 @@ def _validate_registered_domain_semantics(
 
     if spec.dataset is DatasetName.CORPORATE_ACTION:
         from pydantic import ValidationError
+
+        from ashare_decision_engine.data.qualified_cash_actions import (
+            validate_qualified_cash_history,
+        )
+        from ashare_decision_engine.storage.qualified_cash_actions import (
+            QUALIFIED_CASH_ACTION_HISTORY_SPEC,
+            qualified_cash_from_storage_row,
+        )
+
+        if spec is QUALIFIED_CASH_ACTION_HISTORY_SPEC:
+            try:
+                qualified_records = tuple(qualified_cash_from_storage_row(row) for row in table.to_pylist())
+            except (KeyError, TypeError, ValidationError, ValueError):
+                raise SilverStorageError("qualified cash rows failed canonical domain validation") from None
+            _require_domain_rows_are_canonical(table, qualified_records, spec, dataset_label="qualified_cash_action")
+            return _verify_registered_domain_result(
+                records=qualified_records,
+                recomputed_report=validate_qualified_cash_history(qualified_records),
+                supplied_quality_report=supplied_quality_report,
+                expected_providers=expected_providers,
+                expected_run_ids=expected_run_ids,
+                artifact_created_at=artifact_created_at,
+                dataset_label="qualified_cash_action",
+            )
 
         from ashare_decision_engine.data.corporate_actions import (
             validate_corporate_action_history,
@@ -1168,8 +1199,12 @@ def _validate_registered_domain_input_rows(
         model_type = FundamentalFactRecord
     elif spec.dataset is DatasetName.CORPORATE_ACTION:
         from ashare_decision_engine.data.corporate_actions import CorporateActionRecord
+        from ashare_decision_engine.data.qualified_cash_actions import QualifiedCashActionRecord
+        from ashare_decision_engine.storage.qualified_cash_actions import (
+            QUALIFIED_CASH_ACTION_HISTORY_SPEC,
+        )
 
-        model_type = CorporateActionRecord
+        model_type = QualifiedCashActionRecord if spec is QUALIFIED_CASH_ACTION_HISTORY_SPEC else CorporateActionRecord
     else:
         from ashare_decision_engine.data.announcements import (
             AnnouncementDocumentMetadata,

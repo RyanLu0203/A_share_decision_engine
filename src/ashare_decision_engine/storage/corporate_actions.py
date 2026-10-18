@@ -108,7 +108,16 @@ def _corporate_action_from_storage_row(
     row: Mapping[str, object],
 ) -> CorporateActionRecord:
     """Restore strict enums and remove only Arrow's null union padding."""
+    values = _action_values_from_storage_row(row)
+    raw_schedule = values.get("schedule")
+    if not isinstance(raw_schedule, Mapping):
+        raise TypeError("corporate-action schedule must be an Arrow struct mapping")
+    values["schedule"] = CorporateActionSchedule.model_validate(dict(raw_schedule))
+    return CorporateActionRecord.model_validate(values)
 
+
+def _action_values_from_storage_row(row: Mapping[str, object]) -> dict[str, Any]:
+    """Restore shared exact scalar/term types without selecting a schema epoch."""
     values = dict(row)
     values["action_kind"] = CorporateActionKind(str(values["action_kind"]))
     values["lifecycle_status"] = CorporateActionLifecycleStatus(
@@ -143,11 +152,7 @@ def _corporate_action_from_storage_row(
         restored_terms.append(model_type.model_validate(term))
     values["terms"] = tuple(restored_terms)
 
-    raw_schedule = values.get("schedule")
-    if not isinstance(raw_schedule, Mapping):
-        raise TypeError("corporate-action schedule must be an Arrow struct mapping")
-    values["schedule"] = CorporateActionSchedule.model_validate(dict(raw_schedule))
-    return CorporateActionRecord.model_validate(values)
+    return values
 
 
 def _require_explicit_sha256(value: object) -> None:
