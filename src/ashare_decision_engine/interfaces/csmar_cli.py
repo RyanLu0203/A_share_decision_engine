@@ -219,6 +219,41 @@ def _fail_public_bar_source() -> None:
     raise typer.Exit(1) from None
 
 
+@app.command("normalize-public-factors")
+def normalize_public_factors(bar_sha: str, verification_sha: str, documents_sha: str, root: Root = None) -> None:
+    """Publish a separate quote-driven back-factor root from retained evidence."""
+    from ashare_decision_engine.storage.baostock_factors import publish_back_factors
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = publish_back_factors(connection, resolved, bar_sha, verification_sha, documents_sha)
+    except Exception:
+        _fail_public_factor_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-normalized-factors")
+def replay_normalized_factors(normalization_sha: str, root: Root = None) -> None:
+    """Read-only factor SQL, original quotes/events, documents and Parquet replay."""
+    from ashare_decision_engine.storage.baostock_factors import replay_back_factors
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_back_factors(connection, resolved, normalization_sha)
+    except Exception:
+        _fail_public_factor_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+def _fail_public_factor_source() -> None:
+    typer.echo("Public factor operation failed; check retained source evidence or PostgreSQL. Details withheld.", err=True)
+    raise typer.Exit(1) from None
+
+
 @app.command("normalize-public-actions")
 def normalize_public_actions(capture_sha: str, plan_sha: str, approval_sha: str, root: Root = None) -> None:
     """Publish four qualified observed snapshots from existing private source evidence."""

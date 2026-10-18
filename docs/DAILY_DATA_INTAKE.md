@@ -43,6 +43,45 @@ source selection, the other required datasets, all eleven P3 inputs and the
 independent expected universe still gate complete daily decisions. The legacy
 BaoStock cross-check, Tushare and CSMAR normalizer meanings remain unchanged.
 
+## Observed public back-adjustment factors
+
+```bash
+uv run --no-sync ashare-decision csmar normalize-public-factors BAR_NORMALIZATION_SHA256 ADJUSTED_CAPTURE_SHA256 DOCUMENT_CAPTURE_SHA256
+uv run --no-sync ashare-decision csmar replay-normalized-factors NORMALIZATION_SHA256
+```
+
+The separate `baostock.observed-back-factor-bundle.v1` profile requires the exact
+replayed quote normalization above, its original event query, two retained
+adjusted-price queries and three full-body hash-pinned official method/field
+documents. It imports no SDK and performs no network requests. Every actual
+quote date selects the latest original event no later than that date, with an
+explicit initial anchor. Missing anchors, incomplete pages, altered SDK hashes,
+changed documents or any price disagreement fail before durable publication.
+Both forward and backward adjusted OHLC/reference prices must exactly equal
+the raw source values multiplied by the selected native factors. The pinned
+documents' conflicting direction text/comments are retained; this profile uses
+only that observed, exact multiplication and event selection, without a fallback.
+
+The primary source header remains the actual 17 quote fields. Its distinct
+`baostock.sdk17.quote-driven-back-factor.v1` schema identifies quotes as drivers,
+while all native factor-event rows remain intact in the source closure. The
+normalizer emits one back-factor fact per actual quote. Native quote count,
+original event count, adjusted-query count and canonical count are reported
+separately; it never reports generated daily facts as additional API events.
+No missing calendar date is synthesized and no adjusted price replaces an
+unadjusted executable bar.
+
+Publication retains the complete bundle in PostgreSQL/Bronze and creates an
+independent typed monthly P2 candidate root. The existing P3 single-source
+reader can inspect it as of the actual bundle observation; ingestion preserves
+the later normalization clock. Exact retries recover the first SQL clocks,
+including after a crash. Read-only replay requires the original quote root and
+SQL evidence, all native queries, calendar, documents, Bronze, Parquet and report.
+No operational registry or watermark is advanced. These provider price factors
+do not attest investor distribution returns; the existing Tushare return factory
+is unchanged. A separate provider return contract, indicators, risk history,
+expected universe and all eleven P3 inputs still gate daily decisions/reviews.
+
 ## Original bank-income normalization
 
 After the reviewed public-statement capture has been replayed, these commands
