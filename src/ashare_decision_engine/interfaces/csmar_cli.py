@@ -130,6 +130,58 @@ def publish_industry(source_sha256: str, root: Root = None) -> None:
     typer.echo(json.dumps(receipt, sort_keys=True))
 
 
+@app.command("capture-public-actions")
+def capture_public_actions(population_sha: str, allow_network: bool = False, root: Root = None) -> None:
+    """Capture four reviewed cash notices; no canonical action or state admission."""
+    if not allow_network:
+        raise typer.BadParameter("pass --allow-network for the four bounded official cash-notice reads")
+    from ashare_decision_engine.storage.cninfo_cash_actions import capture_evidence
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = capture_evidence(connection, resolved, population_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("store-public-actions")
+def store_public_actions(capture_sha: str, root: Root = None) -> None:
+    """Recover native SQL/Bronze storage from an already captured private capsule."""
+    from ashare_decision_engine.storage.cninfo_cash_actions import import_evidence
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = import_evidence(connection, resolved, capture_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-public-actions")
+def replay_public_actions(capture_sha: str, root: Root = None) -> None:
+    """Verify exact native source, SQL, Bronze and report without repair or network."""
+    from ashare_decision_engine.storage.cninfo_cash_actions import replay_evidence
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_evidence(connection, resolved, capture_sha)
+    except Exception:
+        _fail_public_action_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+def _fail_public_action_source() -> None:
+    typer.echo("Official cash-notice operation failed; check source evidence or PostgreSQL. Details withheld.", err=True)
+    raise typer.Exit(1) from None
+
+
 @app.command("capture-public-statements")
 def capture_public_statements(annual_metadata_sha: str, interim_metadata_sha: str, allow_network: bool = False, root: Root = None) -> None:
     """Capture two reviewed official financial PDFs; store native source evidence only."""

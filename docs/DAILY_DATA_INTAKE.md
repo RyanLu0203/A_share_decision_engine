@@ -74,6 +74,43 @@ population, full source acceptance and the complete eleven-input P3 decision
 closure remain unaccepted. Registration does not change the original
 normalization receipt's flags, backdate availability, or authorize decisions.
 
+## Cash implementation source evidence
+
+```bash
+uv run --no-sync ashare-decision csmar capture-public-actions POPULATION_SHA256 --allow-network
+uv run --no-sync ashare-decision csmar store-public-actions SOURCE_CAPTURE_SHA256
+uv run --no-sync ashare-decision csmar replay-public-actions SOURCE_CAPTURE_SHA256
+```
+
+The separate `cninfo.000001-cash-implementation-evidence.v1` epoch accepts four
+reviewed public PDFs and the complete captured 2025-01-01 through 2026-10-17
+issuer metadata population: 22 gapless bounded intervals, 153 distinct records.
+It rechecks issuer identity, requests, counts, publication dates and actual clocks.
+This verifies the captured metadata range; it does not attest the full semantic
+action-revision population by filtering titles.
+
+Every PDF and complete page-text projection has a reviewed hash/size pin. The
+isolated pypdf 6.19.0 reader accepts at most 1 MiB, eight pages and 60,000 text
+characters; the existing financial and P10 profiles retain their own budgets.
+Only the current implementation section supplies the gross CNY amount per ten
+existing shares. Full-year cumulative dividends, withholding amounts and prior
+interim distributions cannot replace the current-event gross amount.
+
+The native projection preserves record/ex dates, explicitly qualified clearing
+payment dates, named issuer-direct payees and the distinction between an unstated
+issuer-direct date and a non-applicable channel. The clearing date never fills an
+unstated issuer-direct date. Past dates do not promote implementation-announced
+status to completed. Tax, entitlements, cash movements and adjustment factors
+are not computed.
+
+PostgreSQL `csmar.public_cash_action_evidence`, immutable Bronze and a readable
+source report must replay exactly. Completed replay never repairs deleted SQL,
+changed source/receipt bytes or a modified report. A captured capsule can recover
+an interrupted first storage without another source download. No Silver action
+history, operational run/watermark, full P3 closure or decision authority is
+created by this source-evidence boundary. Canonical payment-channel semantics
+and revision coverage remain separate admission work.
+
 ## CSMAR trading admission
 
 ```bash
