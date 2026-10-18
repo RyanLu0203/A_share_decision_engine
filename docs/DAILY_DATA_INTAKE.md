@@ -79,8 +79,43 @@ including after a crash. Read-only replay requires the original quote root and
 SQL evidence, all native queries, calendar, documents, Bronze, Parquet and report.
 No operational registry or watermark is advanced. These provider price factors
 do not attest investor distribution returns; the existing Tushare return factory
-is unchanged. A separate provider return contract, indicators, risk history,
+is unchanged. A separate provider return contract, complete indicator fields, risk history,
 expected universe and all eleven P3 inputs still gate daily decisions/reviews.
+
+## Observed public native daily indicators
+
+```bash
+uv run --no-sync ashare-decision csmar normalize-public-indicators FACTOR_NORMALIZATION_SHA256
+uv run --no-sync ashare-decision csmar replay-normalized-indicators NORMALIZATION_SHA256
+```
+
+The `baostock.observed-daily-indicator-bundle.v1` profile replays the exact
+factor normalization as an evidence parent: this already closes the original
+17-field unadjusted quotes, independent calendar, pinned official field/method
+documents and native verification captures. The factor does not enter any
+indicator calculation. There is no SDK import, network access or silent choice
+of another source. The native header and every original field remain in Bronze.
+
+`turn` maps directly to `turnover_rate_pct` in percentage points, without dividing
+by 100. `peTTM`, `pbMRQ` and `psTTM` map to signed PE, PB and PS multiples.
+An exact empty string maps to null; zero stays zero. Nonfinite values, whitespace,
+exponents, negative turnover and values outside the exact Arrow decimal domain
+fail before writes. The eight unavailable canonical fields stay null, including
+all capitalization/share fields, free-float turnover, volume ratio and dividend
+yield. `pcfNcfTTM` remains raw only. No shares or capitalization are inferred from
+turnover, volume, price, factors or distributions. Receipts count nonnull values
+per mapped field separately from the number of canonical rows.
+
+Publication retains the complete source bundle in PostgreSQL and Bronze and
+creates a separate typed monthly P2 candidate root, available to explicit P3
+single-source inspection. Its actual observation and later normalization clocks
+are frozen on the first SQL capture and survive a failed publication connection.
+Exact retries and read-only replay verify the entire parent chain, source bytes,
+Bronze, Parquet and readable report. A missing parent or changed field-count
+receipt fails closed; no replay repairs files or advances an operational head.
+The native field subset is explicit: row coverage does not establish complete
+indicator coverage or formal source acceptance. Security master, independent
+expected universe, all eleven P3 inputs and daily decisions/reviews remain gates.
 
 ## Original bank-income normalization
 

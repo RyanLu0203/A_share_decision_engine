@@ -47,6 +47,12 @@ from ashare_decision_engine.data.normalizers.baostock_factors import (
     NORMALIZER as BAOSTOCK_OBSERVED_BACK_FACTOR_V1,
 )
 from ashare_decision_engine.data.normalizers.baostock_factors import normalize_back_factors
+from ashare_decision_engine.data.normalizers.baostock_indicators import (
+    NORMALIZER as BAOSTOCK_OBSERVED_INDICATOR_V1,
+)
+from ashare_decision_engine.data.normalizers.baostock_indicators import (
+    normalize_daily_indicators as normalize_public_indicators,
+)
 from ashare_decision_engine.data.normalizers.baostock_observed import (
     NORMALIZER as BAOSTOCK_OBSERVED_DAILY_V1,
 )
@@ -315,6 +321,13 @@ _NORMALIZER_BINDINGS: Final[tuple[_NormalizerBinding, ...]] = (
         spec=ADJUSTMENT_FACTOR_SPEC,
         provider="baostock",
         normalize=_normalizer(normalize_back_factors),
+        retained_source_options=True,
+    ),
+    _NormalizerBinding(
+        version=BAOSTOCK_OBSERVED_INDICATOR_V1,
+        spec=DAILY_INDICATOR_SPEC,
+        provider="baostock",
+        normalize=_normalizer(normalize_public_indicators),
         retained_source_options=True,
     ),
 )
@@ -1222,7 +1235,7 @@ def _verify_normalized_batch_binding(
 def _observed_public_pit(binding: _NormalizerBinding, result: ProviderResult) -> tuple[datetime, datetime, str] | None:
     # The new observed profile freezes its actual later normalization clock in
     # Bronze. Every pre-existing immutable profile retains observed==ingested.
-    if binding.version not in (BAOSTOCK_OBSERVED_DAILY_V1, BAOSTOCK_OBSERVED_BACK_FACTOR_V1):
+    if binding.version not in (BAOSTOCK_OBSERVED_DAILY_V1, BAOSTOCK_OBSERVED_BACK_FACTOR_V1, BAOSTOCK_OBSERVED_INDICATOR_V1):
         return None
     return result.observed_at, public_source_clock(result.request.options["normalized_at"]), result.request_id
 

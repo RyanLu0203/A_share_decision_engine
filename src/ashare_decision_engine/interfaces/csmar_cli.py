@@ -254,6 +254,41 @@ def _fail_public_factor_source() -> None:
     raise typer.Exit(1) from None
 
 
+@app.command("normalize-public-indicators")
+def normalize_public_indicators(factor_sha: str, root: Root = None) -> None:
+    """Publish four native fields from an exactly retained evidence parent."""
+    from ashare_decision_engine.storage.baostock_indicators import publish_observed_indicators
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = publish_observed_indicators(connection, resolved, factor_sha)
+    except Exception:
+        _fail_public_indicator_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-normalized-indicators")
+def replay_normalized_indicators(normalization_sha: str, root: Root = None) -> None:
+    """Read-only native-indicator SQL, evidence-parent and Parquet replay."""
+    from ashare_decision_engine.storage.baostock_indicators import replay_observed_indicators
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_observed_indicators(connection, resolved, normalization_sha)
+    except Exception:
+        _fail_public_indicator_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+def _fail_public_indicator_source() -> None:
+    typer.echo("Public indicator operation failed; check retained source evidence or PostgreSQL. Details withheld.", err=True)
+    raise typer.Exit(1) from None
+
+
 @app.command("normalize-public-actions")
 def normalize_public_actions(capture_sha: str, plan_sha: str, approval_sha: str, root: Root = None) -> None:
     """Publish four qualified observed snapshots from existing private source evidence."""
