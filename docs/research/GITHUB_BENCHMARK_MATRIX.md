@@ -1,7 +1,7 @@
 # GitHub Project Benchmark Matrix
 
 **Purpose:** learn architecture patterns without turning this repository into a fork or dependency bundle.  
-**Review date:** 2026-09-01
+**Review date:** 2026-09-05
 
 ## 1. Evaluation Criteria
 
@@ -34,6 +34,10 @@ Scoring dimensions:
 | [RD-Agent](https://github.com/microsoft/RD-Agent) | agentic factor/model R&D automation | experiment documentation and hypothesis-tracking ideas | autonomous factor mining, uncontrolled search, agent-generated production signals | 1.5/5 | **Do not adopt now** |
 | [PyPortfolioOpt](https://github.com/robertmartin8/PyPortfolioOpt) | accessible portfolio optimization toolkit | shrinkage/frontier diagnostics, constrained optimizer challenger, Black-Litterman experiments | unconstrained expected-return optimization as default position engine | 3/5 | **Optional diagnostics after risk-budget baseline** |
 | [Riskfolio-Lib](https://github.com/dcajasn/Riskfolio-Lib) | broad risk measures and portfolio optimization | risk parity, hierarchical risk parity, CVaR and cluster diagnostics | turning a large optimizer menu into production policy without stability tests | 3.5/5 | **Research challenger, not core dependency** |
+| [scikit-learn](https://github.com/scikit-learn/scikit-learn) | stable linear baselines, pipelines, probability metrics and calibration | Logistic/Ridge baselines, fold-local preprocessing, Brier/log-loss/reliability primitives | default random folds for financial panels, treating serialized estimators as portable/trusted data | 5/5 for P7 baseline | **Direct `ml` extra dependency; custom chronological splitter** |
+| [LightGBM](https://github.com/lightgbm-org/LightGBM) | efficient nonlinear tree boosting | deterministic bounded challenger behind the same OOS/calibration contract | eager core import, class-weighted output presented as probability, large parameter search | 4/5 for P7 challenger | **Lazy optional challenger only** |
+| [MLflow](https://github.com/mlflow/mlflow) | experiment lineage and model-registry lifecycle | manifest lineage and champion/challenger naming | service/database platform before a single-user need exists | 3/5 | **Borrow pattern; no P7 dependency** |
+| [Evidently](https://github.com/evidentlyai/evidently) | reference/current data and model monitoring reports | immutable reference/current snapshots and explicit tests | monitoring framework as production authority or automatic retraining trigger | 3/5 | **Borrow report shape; native P7 metrics first** |
 
 ## 3. Best Patterns for This Project
 
@@ -132,6 +136,28 @@ Use PyPortfolioOpt/Riskfolio only as challengers for:
 
 The default production policy remains a bounded risk budget because expected-return estimates are noisy and a personal portfolio requires predictable behavior.
 
+### 3.7 From scikit-learn and LightGBM
+
+Use scikit-learn for regularized Logistic/Ridge, train-only `StandardScaler`, Brier/log loss and
+Platt/isotonic primitives. Do not use a random split or default integer/`None`
+`CalibratedClassifierCV`: P7 must supply its own date-grouped, label-interval-aware purged
+train/calibration-fit/calibration-select/test plan. Persist OOS predictions and calibration evidence separately
+from a serialized estimator, which is trusted-local and version-bound only.
+
+Load LightGBM lazily from the optional `ml` extra. It is a deterministic, bounded challenger,
+not a required import for the rules-only application. Explicit seeds and forced row/column
+processing are part of the model identity. Avoid class weighting when calibrated probabilities
+are the product; the [official parameter documentation](https://lightgbm.readthedocs.io/en/latest/Parameters.html)
+warns that `is_unbalance` and `scale_pos_weight` harm individual probability estimates.
+
+### 3.8 From MLflow and Evidently
+
+Borrow MLflow's separation of immutable run lineage from a mutable champion/challenger alias,
+but implement P7 with compact content-addressed research artifacts rather than adding a tracking server.
+Borrow Evidently's reference-versus-current monitoring/report shape, but compute the small
+approved metric set directly. Distribution shift is evidence for review or abstention, never
+automatic proof of model failure and never an auto-retraining instruction.
+
 ## 4. Recommended Architecture Blend
 
 The project should combine:
@@ -168,7 +194,8 @@ These are project-specific and should remain first-party:
 
 - Polars, PyArrow and DuckDB;
 - Pydantic and Typer;
-- scikit-learn and LightGBM;
+- scikit-learn in the `ml` research extra; LightGBM as a lazy optional challenger within that
+  extra, with core/rules-only imports tested when ML packages are absent;
 - FastAPI only after snapshot APIs are needed.
 
 ### Optional research extras
@@ -193,6 +220,10 @@ Avoid:
 - current constituents used across history;
 - adjusted prices mixed with cash/cost accounting;
 - model score presented as calibrated probability;
+- a Ridge estimate presented as a probability;
+- calibration fitted on training predictions or a frozen test block;
+- a current/equal-weight universe benchmark presented as an independent official index;
+- a synthetic model pass interpreted as trading authorization;
 - dashboards that recompute business logic;
 - live-trading infrastructure before the daily research process is reliable.
 
@@ -222,6 +253,7 @@ Before adding a dependency:
 - [ ] Can a small internal implementation be safer and simpler?
 - [ ] Is there a fixture test protecting against API changes?
 - [ ] Can the rules-only daily path run without it?
+- [ ] Are exact package versions and the upstream license recorded in the artifact manifest?
 
 ## 10. Final Recommendation
 
@@ -231,3 +263,23 @@ Before adding a dependency:
 - **Use OpenBB as inspiration for provider normalization**, not as the system shell.
 - **Use risk libraries as challengers**, not as the automatic production portfolio engine.
 - **Do not build on FinRL/RD-Agent/DQN now.** Their research appeal is high, but they directly conflict with the project’s current data volume, explainability and operational goals.
+- **For P7, borrow record/registry/monitoring patterns without adopting another platform.** Keep
+  `equal_weight_effective_universe_daily.v1` explicitly survivorship-blocked, all current
+  real-input models disabled, synthetic results non-authorizing and P8 rules-only.
+
+License boundary at review time: scikit-learn is
+[BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING),
+[LightGBM](https://github.com/lightgbm-org/LightGBM/blob/master/LICENSE) and
+[Qlib](https://github.com/microsoft/qlib/blob/main/LICENSE) are MIT, and
+[MLflow](https://github.com/mlflow/mlflow/blob/master/LICENSE.txt) and
+[Evidently](https://github.com/evidentlyai/evidently/blob/main/LICENSE) are Apache-2.0. Recheck
+the pinned release and transitive dependencies before adoption; a repository license is not a
+market-data redistribution right.
+
+The current lock resolves scikit-learn `1.9.0`, LightGBM `4.7.0` and SciPy `1.18.1`; every
+model/calibration artifact must retain its exact runtime versions rather than relying only on
+the broad `pyproject.toml` ranges. Use the current canonical
+[`lightgbm-org/LightGBM`](https://github.com/lightgbm-org/LightGBM) origin in provenance.
+scikit-learn does not support arbitrary cross-version pickle/joblib loading, so P7 stores the
+linear/calibration parameters as safe JSON and treats LightGBM native model text as a
+hash-and-version-bound local research payload.

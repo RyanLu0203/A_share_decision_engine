@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75", "wheel"]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -19,16 +19,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-data = [
+postgres = ["psycopg[binary]>=3.2,<4"]
+lakehouse = [
+  "duckdb>=1.2,<2",
+  "pyarrow>=18,<22",
+]
+etl = [
+  "polars>=1.20,<2",
+]
+providers = [
   "akshare>=1.18,<2",
   "baostock>=0.8,<1",
-  "duckdb>=1.2,<2",
   "httpx>=0.28,<1",
   "pandas>=2.2,<3",
-  "polars>=1.20,<2",
-  "pyarrow>=18,<22",
   "tenacity>=9,<10",
   "tushare>=1.4,<2",
+]
+data = [
+  "ashare-decision-engine[etl,lakehouse,providers]",
 ]
 ml = [
   "joblib>=1.4,<2",
@@ -39,16 +47,19 @@ ml = [
 api = [
   "fastapi>=0.116,<1",
   "uvicorn>=0.35,<1",
+  "httpx>=0.28,<1",
 ]
+events = ["pypdf==6.19.0", "httpx>=0.28,<1"]
 dev = [
   "mypy>=1.15,<2",
   "pytest>=8.3,<10",
   "pytest-cov>=6,<8",
+  "pytest-xdist>=3.6,<4",
   "ruff>=0.11,<1",
   "types-PyYAML>=6.0,<7",
 ]
 all = [
-  "ashare-decision-engine[data,ml,api,dev]",
+  "ashare-decision-engine[data,ml,api,events,dev,postgres]",
 ]
 
 [project.scripts]
@@ -56,6 +67,9 @@ ashare-decision = "ashare_decision_engine.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"ashare_decision_engine.interfaces" = ["static/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

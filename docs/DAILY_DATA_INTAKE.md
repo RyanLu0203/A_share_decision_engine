@@ -1,0 +1,286 @@
+# Daily source intake
+
+`intake prepare` bridges explicit published sources to P3. It replays each supplied
+manifest, checks the cutoff and current market range, and reports every missing
+dataset. Only all eleven datasets plus the manifest-attested expected universe can
+call the existing P3 snapshot factory. Partial input is never a P3 snapshot or a
+successful P9 run.
+
+## Original bank-income normalization
+
+After the reviewed public-statement capture has been replayed, these commands
+normalize its exact original tables without another network request:
+
+```bash
+uv run --no-sync ashare-decision csmar normalize-public-statements SOURCE_CAPTURE_SHA256
+uv run --no-sync ashare-decision csmar replay-normalized-statements NORMALIZATION_SHA256
+```
+
+`cninfo.original-bank-income.observed.v1` uses the externally hash-pinned
+`configs/fundamental_metric_dictionary.cninfo_bank_income.v1.json`. Each original
+consolidated bank income statement is one atomic three-metric projection:
+`revenue`, `operate_profit`, and `net_profit`. The source currency unit is CNY
+million and the explicit dictionary scale is 1,000,000. Total net profit is not
+attributable-to-parent profit; comparative columns never create prior filings.
+
+The native capture remains two statements in PostgreSQL/Bronze. Six canonical
+facts are published to typed immutable Silver Parquet, alongside an exact
+dictionary and a source-linked Markdown verification report. A separate
+content-addressed normalization manifest binds native and canonical counts,
+Bronze/dictionary/Silver/report hashes, normalization code/config identity and
+the actual ingestion clock. Repeating publication replays its first identity.
+Offline replay rebuilds the facts from the pinned source table projection and
+checks every stored fact and rendered report byte. Full PDF bodies are not
+retained and this does not claim a full-document offline parser rerun.
+
+Disclosure dates use Shanghai end-of-day publication timestamps. Locally usable
+availability starts at actual source observation; the later normalization clock
+is separately retained as ingestion time. These originals cannot create
+historical availability, unseen corrections, balance-sheet or cash-flow facts.
+Correction-population and full research-scope acceptance remain open. This
+publication creates no operational provider-run counts or watermark and does
+not remove the fundamental admission blocker, produce a complete P3 snapshot,
+or authorize a P9 decision. Source intake must not substitute six generated
+facts for two received provider statements.
+
+## CSMAR trading admission
+
+```bash
+uv run --no-sync ashare-decision csmar publish-trading SESSION_SHA DAILY_SHA EVENT_SHA
+```
+
+This offline command replays the scoped upgraded-source closure before storing it
+in PostgreSQL `csmar.trading_source_capture` and publishing Bronze, canonical P2
+batches, monthly Parquet, dataset commits and `state` registrations. Original
+legacy imports remain unchanged. Repeating a completed request replays its original
+receipt and PostgreSQL capture; it does not use a file fallback.
+
+Registered profiles are `csmar.trdnew_dalyr.observed-primary.v1` and
+`csmar.tsr_stkstat.observed-primary.v1`. Bronze retains complete native queries,
+dictionaries and the official calendar alongside the adapter projection. Pure
+replay must reproduce that projection exactly. Filled prices are excluded. Dated
+interruptions expand into actual calendar sessions; full-day, intraday and
+opening-resumption semantics remain distinct. Publication retains AMBER bounded
+research scope. It does not attest whole-market coverage, independent event
+population, historical availability or trading authority.
+
+## Observed factors, capitalization and daily refresh
+
+```bash
+uv run --no-sync ashare-decision csmar refresh-measures 000001.SZ 2026-10-12 2026-10-14 --allow-network
+uv run --no-sync ashare-decision csmar publish-measures SOURCE_CAPSULE_SHA256
+```
+
+This separate `csmar.observed-market-measures.v1` profile accepts one month and at
+most 31 civil dates for `000001.SZ`. All official open sessions must contain normal,
+unfilled quotes. A suspended session stops this profile; it does not replace the
+dated-event suspension adapter. Same-day reads require acquisition to begin after
+15:30 Shanghai. Empty counts report `CSMAR_SOURCE_NOT_READY` before publication.
+The command is an explicit one-shot refresh; it does not schedule future runs.
+The offline command verifies the exact private `measures-source-<sha>.json`
+capsule and its complete closure; it never acquires missing source data.
+
+The closure retains the full bounded `TRD_AdjustFactor` history query from
+1990-01-01 through at least the requested end (at most 30 days later, with an
+eligible actual capture clock), its exact count (at most 512), native query
+dictionaries, unadjusted quotes, the matching `TRD_BwardQuotation` measures and
+complete official calendar month. The pinned vendor manual supplies six-decimal
+factor precision, three-decimal adjusted-price precision and share units. Every
+source capture and canonical record retains actual observation availability.
+
+`csmar.measures.anchored-backward-factor.v1` selects the latest cumulative backward
+factor effective on or before each accepted normal session. A carry-in anchor is
+mandatory. Every projected date must reproduce the source adjusted close from the
+unadjusted close times that factor, rounded HALF_UP to three decimals. Missing
+anchors, truncated history, duplicate dates, changed semantics or price conflicts
+stop publication. No factor of one is invented; cumulative forward factors are
+never used. This is bounded observed consistency, not evidence of historical
+publication availability or a population beyond the requested source history.
+
+`csmar.measures.capitalization-derived-turnover.v1` preserves integer total and
+circulating shares and CNY capitalization. The live query explicitly distinguishes
+total from circulating capitalization; each must equal unadjusted close times its
+corresponding share count rounded to cents. The manual's ambiguous total-market-cap
+formula is not used to substitute circulating shares. Turnover is explicitly
+derived as volume / circulating shares * 100, HALF_UP to 12 decimal places in
+percentage points. Undocumented `TurnoverRate1` scale, free-float shares and
+valuation fields remain unused/null.
+
+Unadjusted quotes are canonical-validated cross-check inputs for this command;
+the existing daily-bar root remains under its original immutable normalizer.
+Refreshing factors/indicators does not silently switch a daily-bar normalizer or
+replace its prior history. PostgreSQL
+`csmar.market_measures_capture` preserves exact closure bytes before Bronze and
+the existing P2 monthly materializer/state registry. Both registered
+normalizers independently replay the complete Bronze closure. Completed
+publication replay verifies the original roots and SQL bytes even after newer
+heads exist. Old profiles and legacy import acceptance remain unchanged. All
+published versions retain AMBER bounded research scope and no trading authority.
+
+## Matched official announcements
+
+```bash
+uv run --no-sync ashare-decision csmar ingest-announcements CSMAR_ANN_PROBE_SHA --allow-network
+```
+
+The accepted CSMAR probe is a complete, bounded `ANN_Security` projection. The
+adapter resolves the issuer through CNINFO's official identity lookup, queries a
+single complete page and retrieves PDFs only from validated `static.cninfo.com.cn`
+references. CSMAR and official ID populations, symbols, dates and titles must
+match. Truncation, ambiguity, redirects, unexpected file references, non-PDF
+responses and byte/time-budget violations stop publication. No retries or
+substitutions occur.
+
+PDF hashes and sizes come from bytes actually retrieved. Downloaded bodies are
+discarded after normalization; Silver contains metadata only. This does not grant
+P10 body retention or model-transmission rights. Publication dates use conservative
+Shanghai day-end; canonical availability is actual capture completion. The profile
+supports one SZSE security and at most 30 documents over 31 dates, not a full archive.
+
+## CSMAR industry definitions and dated membership
+
+```bash
+uv run --no-sync ashare-decision csmar publish-industry INDUSTRY_SOURCE_SHA256
+```
+
+The offline capsule profile `csmar.citic-effective-history.observed.v1` retains
+four exact bounded query/count/dictionary closures: `STK_INDCLASSIFYVERSION`,
+the complete `STK_INDCLASSIFYSETS` tree for P0217, the security-specific
+`STK_INDUSTRYCLASS` effective history, and `STK_IndustryClassAnl` year-end
+corroboration. The accepted version is explicitly
+`citic / csmar.p0217.2019-12-01`, the source's CITIC 2.0 revision. It is never
+renamed to the project's separate CITIC 2024 configuration.
+
+The source version supplies its implementation date; the node dictionary
+supplies exact levels and parent codes, including the level-one `0` sentinel.
+Counts, unique codes, parent adjacency and the complete three-level tree are
+checked before publication. Active P0217 only is supported; retirement-date
+inclusivity is not guessed.
+
+Membership dates come exclusively from the source field explicitly titled
+`实施开始日期`. Successive dated records close half-open intervals. Exact
+parent links derive level-one and level-two membership from the stated
+level-three leaf. Annual records must cover every completed year from the
+first effective year and agree at all three levels. Annual dates never create
+or extend intervals. Current labels, guessed inception dates, conflicting
+annual observations and incomplete source queries fail closed.
+
+The original historical publication time is unknown. Membership `published_at`
+therefore uses the actual observed response-publication time as a conservative
+upper bound, with `OBSERVED_RESPONSE_PUBLICATION_UPPER_BOUND` retained in the
+capsule and receipt. `available_at` is the later closure observation. Nothing
+becomes eligible for a historical decision before actual observation. This is
+observed source admission, not attestation of historical publication or the
+full A-share population.
+
+PostgreSQL `csmar.industry_source_capture` stores the exact capsule before
+Bronze and typed immutable reference publication. Bronze explicitly counts
+adapter projections (a native leaf can expand to three levels), while native
+counts remain intact in its closure. Completed replay independently derives
+both canonical roots again, compares Silver and Bronze, and verifies SQL bytes.
+It does not move current watermarks back to an older receipt. Structural GREEN
+validation of reference records does not grant policy authority.
+
+## Public financial-table source evidence
+
+```bash
+uv run --no-sync ashare-decision csmar capture-public-statements ANNUAL_METADATA_SHA INTERIM_METADATA_SHA --allow-network
+uv run --no-sync ashare-decision csmar replay-public-statements FINANCIAL_EVIDENCE_SHA
+```
+
+`cninfo.000001-original-income-evidence.v1` is a closed evidence profile for the
+reviewed 000001 annual-2025 and interim-2026 original reports. It requires exact
+official issuer lookup, a complete single-day announcement query and the original
+document ID/title/date. Both actual PDF hashes and byte sizes are pinned. A
+changed, revised, unknown or redirected document stops acquisition without retry.
+
+The isolated `pypdf-6.19.0-layout-selected-two-pages.v1` worker reads only the two
+reviewed income-statement pages from at most 300 PDF pages, under byte, CPU, memory
+and wall-clock limits. This separate profile does not widen P10's existing PDF
+limits. The exact selected-page text hash is independently pinned to the reviewed
+PDF/parser combination. Replay also checks the consolidated-group heading,
+explicit CNY-million unit, exact period and current/comparative column order, and
+unique rows for operating revenue, operating profit and total net profit.
+Comparative amounts are not imported as original prior-period facts; total net
+profit is not substituted for attributable-to-parent profit.
+
+The complete metadata, selected table pages and actual observation clocks are
+stored in `csmar.public_financial_evidence` and Bronze. Full PDF bodies are
+discarded after extraction. Offline replay verifies SQL bytes and reproduces the
+native projection from the independently pinned table evidence; it does not claim
+to reparse an unretained full PDF. No P10 body-retention or model-transmission
+permission is inferred.
+
+Two native statement observations remain two source rows, before canonical
+normalization. No Silver fundamental dataset, successful canonical provider run
+or P3 input is created by these commands. Source-specific metric dictionary,
+canonical profile completeness and revision/correction population admission are
+separate remaining gates. Original publication dates and actual acquisition
+times remain distinct, and the evidence grants no historical availability.
+
+## Historical market backfill
+
+```bash
+uv run --no-sync ashare-decision csmar publish-daily TRADING_SOURCE_SHA256 --backfill
+uv run --no-sync ashare-decision csmar publish-measures MEASURES_SOURCE_SHA256 --backfill
+```
+
+Both commands are offline: they read exact private source capsules, replay the
+original native closure and normalizer, and store source bytes in PostgreSQL
+before Bronze and immutable P2 publication. `publish-daily` consumes
+`trading-source-SHA256.json`; `publish-measures` consumes
+`measures-source-SHA256.json` in the private evidence directory. Daily publication
+does not create an empty suspension dataset from an empty event projection.
+
+The separate registration policy
+`historical-backfill.preserve-high-water.v1` requires an existing registered
+parent, nonempty accepted observations, and a trigger scope ending strictly
+before the current event watermark. The verified cumulative root must retain
+that same maximum event date. Exact source/count/lineage replay and transactional
+parent compare-and-swap checks still apply. Only the immutable dataset head and
+its run/update time advance; the latest event date stays unchanged. A stale
+sibling, missing parent, conflicting count or changed retained maximum fails
+without partially completing the provider run.
+
+Omitting `--backfill` retains the existing forward-only registration behavior,
+including rejection of regressing event dates. Backfill has a distinct receipt;
+the same source capsule cannot be reinterpreted under the other publication
+mode. Replaying a completed older receipt verifies its original SQL/source and
+immutable root without rolling the current head backward. Historical acquisition
+uses its actual observed availability, never a backdated publication time.
+
+## Preparing the daily report
+
+Initialize the virtual account only when explicitly selected:
+
+```bash
+uv run --no-sync ashare-decision intake init-virtual-account
+uv run --no-sync ashare-decision intake prepare --request /absolute/private/request.json
+```
+
+Account inception records CNY 100,000 and no holdings at the actual clock. It does
+not manufacture a prior-close P8 mark or historical NAV observations.
+
+The strict request format is `daily-input-preparation-request.v1`, with explicit
+`decision_time`, `code_version`, source pins (`dataset`, `reference`), projection
+profile and optional expected-universe and virtual-account references. Profile
+fields are `market_start_date`, `market_end_date`, `symbol_history_start_date`,
+`symbol_history_end_date`, `taxonomy`, `taxonomy_version` and `industry_level`.
+Source paths are relative to Silver, as in the P3 contract.
+
+A blocked preparation writes immutable Markdown/JSON and a content-addressed
+manifest under `data/reports/daily-intake`, returning exit 2. No missing source is
+replaced by an invented empty dataset, P3 object, portfolio decision or successful
+P9 journal row. Complete preparation returns an actual P3 reference; `daily-run`
+still enforces P8 portfolio evidence and the P9 operating clock.
+
+```bash
+uv run --no-sync ashare-decision intake review INTAKE_MANIFEST_PATH INTAKE_SHA
+```
+
+Blocked-intake review is an operational review, separate from performance and P6.
+Before 15:00 Shanghai it records `WAITING_FOR_CLOSE`. Afterwards it records
+`NOT_ASSESSABLE_INPUT_GAPS`: no P9 actions, fills or returns exist to evaluate.
+It preserves the original report and leaves P&L null. It is not a completed
+portfolio-performance review and does not populate `paper_decision_reviews`
+without a genuine registered P9 decision.

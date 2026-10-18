@@ -159,9 +159,72 @@ A port is accepted only when new tests pass and the resulting module is smaller,
 | M4 Reference data | symbol/calendar/status work | historical security master and rule tables | Week 2–3 |
 | M5 Risk primitives | portfolio-risk modules | volatility/concentration/correlation calculations | Week 9–10 |
 | M6 Backtest realism | old backtest experiments | new event-driven daily A-share simulator | Week 7 |
-| M7 Read models | FastAPI read-only separation | compact snapshot API after operations stabilize | Week 12+ |
-| M8 UI reference | Next.js components | rebuild only five product pages | Week 12+ |
-| M9 iFinD | protocol/normalizers/fixtures | optional adapter after MVP | V2 |
+| M7 Forecast research | old prediction experiments | new dual-clock labels, purged four-block evaluation and content-addressed evidence | Week 9 |
+| M8 Read models | FastAPI read-only separation | compact snapshot API after operations stabilize | Week 12+ |
+| M9 UI reference | Next.js components | rebuild only five product pages | Week 12+ |
+| M10 iFinD | protocol/normalizers/fixtures | optional adapter after MVP | V2 |
+
+### M6 implementation decision
+
+The P6 simulator is a clean implementation under the new canonical contracts. No legacy
+`goal10*` backtest module, configuration, output file or runtime import was copied. The new
+engine uses explicit `Decimal` fee/slippage mathematics, effective/PIT-visible rule data,
+validated exchange-calendar chains, an explicit replay cutoff, exact-prior-open capacity,
+dedicated pre-open call-auction evidence with a declared source digest, observation window,
+price envelope and side-specific liquidity, T+1 acquisition lots and machine-readable no-fill
+reasons. Zero-volume holdings use stale prior marks, while an unexplained held-symbol raw
+`pre_close` discontinuity fails closed without the future corporate-action ledger. Every
+supplied open session closes by the replay cutoff; the request binds whole
+signal-batch provenance, including an empty batch. One cash-quantum-aligned settlement delta is used
+consistently for cash and buy book cost or sell proceeds. Results bind the request and replay
+knowledge cutoff, while final-state economic time equals the exact official close of the last
+replayed session. Valuation evidence may arrive after that close but not after the cutoff.
+Results strictly reconstruct portfolio accounting under a fixed Decimal context independent of
+caller precision. Numeric domains, including per-symbol aggregate holdings, are bounded; raw
+whole-share capacity preserves legal full-position odd-lot sells before the ordinary lot policy
+is applied. An explicit no-limit event never waives the matched rule's minimum price. Its
+Arrow-shaped research adapter delegates to that same simulator instead of
+preserving a legacy parallel calculation path.
+
+These content hashes are deterministic integrity identities, not trusted signatures or source
+acceptance. Only synthetic fixtures are validated; real-data v1 stays
+`RESEARCH_ONLY_DEGRADED`, with no execution authority, until externally pinned accepted
+manifests/source verification, longitudinal history and corporate-action accounting are closed.
+Old reports remain historical comparison material only and confer no current data, strategy or
+promotion evidence.
+
+### M7 implementation decision
+
+Forecast V1 is also a clean implementation under the new P3/P5/P6 contracts. Do not migrate an
+old fitted estimator, label table, train/test split, probability, benchmark return, notebook or
+promotion report. In particular, a legacy output cannot establish its original feature clock,
+future label-availability clock, historical-universe membership, corporate-action treatment or
+execution costs merely because it contains a checksum.
+
+The new boundary fixes 3/5/10/20 official-trading-session horizons, distinct feature
+`decision_time`/`as_of_date` and label `available_at` clocks, independent stock/benchmark
+observations and a date-grouped expanding
+train/calibration-fit/calibration-select/test plan with label-overlap purge and embargo.
+Regularized Logistic and Ridge are rebuilt as fold-local baselines; LightGBM is a lazy optional
+challenger. Platt/eligible-isotonic candidates fit on calibration-fit, are compared on the later
+calibration-select partition and are refit only on the combined validation rows. Evaluation
+binds Brier score, log loss, ECE/reliability, precision@K, daily rank IC and assumed-cost
+evidence; any future promotion separately requires P6 cost/fill evidence.
+
+The configured comparator `equal_weight_effective_universe_daily.v1` is a new research-only
+definition, not a migrated index and not CSI data. Until the new repository proves complete
+historical effective-universe coverage, it retains a survivorship blocker. An independently
+sourced official benchmark requires a new provider/storage/replay acceptance path; legacy
+benchmark rows cannot fill that gap.
+
+New feature panels, labels, fold plans, model/calibration objects and promotion assessments use
+canonical content identities and bind exact inputs, policies and runtime versions. The local
+research store publishes only canonical JSON envelopes to immutable content paths and has no
+legacy or mutable `latest` pointer. These artifacts do not inherit legacy authorizations.
+`SYNTHETIC_VALIDATED` grants only fixture-level mechanical evidence, and current real
+inputs/models remain `RESEARCH_ONLY_DEGRADED` with
+`policy_use_authorized=false`. P8 stays rules-only; no old or new Forecast V1 artifact may
+change an action, weight or order.
 
 ## 7. Anti-Corruption Rules
 

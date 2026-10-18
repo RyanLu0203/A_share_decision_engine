@@ -22,10 +22,10 @@ venv/
 *.key
 
 # Local analytical data and mutable state
-data/
-artifacts/
-logs/
-.local/
+/data/
+/artifacts/
+/logs/
+/.local/
 *.parquet
 *.duckdb
 *.db
@@ -34,14 +34,14 @@ logs/
 *.sqlite3
 
 # Provider payloads / model artifacts
-raw/
-bronze/
-silver/
-gold/
-snapshots/
-reports/
-models/
-checkpoints/
+/raw/
+/bronze/
+/silver/
+/gold/
+/snapshots/
+/reports/
+/models/
+/checkpoints/
 
 # Notebooks
 .ipynb_checkpoints/
