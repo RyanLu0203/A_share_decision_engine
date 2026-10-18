@@ -6,6 +6,43 @@ dataset. Only all eleven datasets plus the manifest-attested expected universe c
 call the existing P3 snapshot factory. Partial input is never a P3 snapshot or a
 successful P9 run.
 
+## Observed public unadjusted quotes
+
+```bash
+uv run --no-sync ashare-decision csmar normalize-public-bars CAPTURE_SHA256 CALENDAR_MANIFEST_PATH CALENDAR_MANIFEST_SHA256
+uv run --no-sync ashare-decision csmar replay-normalized-bars NORMALIZATION_SHA256
+```
+
+The distinct `baostock.observed-unadjusted-bundle.v1` profile consumes an already
+retained anonymous SDK 0.9.4 capture. It imports no SDK and makes no network
+request. The original 17 quote fields, all three captured queries, source clocks,
+short terminal-page metadata and pinned SDK pagination/history implementation
+hashes remain in PostgreSQL and exact Bronze. The bounded 000001.SZ quote dates
+must equal every open date in an independently replayed official calendar with
+complete natural-day coverage. Filled, suspended, adjusted, incomplete or
+out-of-scope quote batches fail closed.
+
+`baostock.sdk17.observed-unadjusted.primary-in-scope.v1` maps actual OHLCV and the
+source reference prior close into canonical bars, retaining shares and CNY units.
+The reference `pre_close` may reflect ex-rights treatment; it cannot substitute
+for the prior raw close in return calculations. No binary ST flag, current
+identity, indicator, factor event or return is promoted by this profile.
+
+Publication creates an independent, typed P2 dataset root with explicit lineage,
+monthly Parquet, a readable report and a content-addressed normalization receipt.
+It is directly available to the existing explicit P3 source-inspection reader,
+but does not change operational watermarks or the existing CSMAR dataset head.
+Actual bundle observation, normalization ingestion and publication clocks are
+separate; repeating an input recovers the first stored clocks even after a crash
+before its final pointer. Replay is read-only and requires SQL, native capture,
+calendar, Bronze, all batch/partition/commit bytes and the report. Missing state
+is an error, never an instruction to repair or fetch.
+
+These are canonical candidate bars. Full source acceptance, explicit operational
+source selection, the other required datasets, all eleven P3 inputs and the
+independent expected universe still gate complete daily decisions. The legacy
+BaoStock cross-check, Tushare and CSMAR normalizer meanings remain unchanged.
+
 ## Original bank-income normalization
 
 After the reviewed public-statement capture has been replayed, these commands

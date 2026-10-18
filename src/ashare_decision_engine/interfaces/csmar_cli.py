@@ -182,6 +182,43 @@ def _fail_public_action_source() -> None:
     raise typer.Exit(1) from None
 
 
+@app.command("normalize-public-bars")
+def normalize_public_bars(capture_sha: str, calendar_path: str, calendar_sha: str, root: Root = None) -> None:
+    """Publish an independent public quote root from retained source evidence."""
+    from ashare_decision_engine.storage.baostock_market import publish_observed_bars
+    from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = publish_observed_bars(connection, resolved, capture_sha,
+                ManifestRef(path=calendar_path, sha256=calendar_sha))
+    except Exception:
+        _fail_public_bar_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-normalized-bars")
+def replay_normalized_bars(normalization_sha: str, root: Root = None) -> None:
+    """Read-only public quote SQL, native, calendar, Bronze and Parquet replay."""
+    from ashare_decision_engine.storage.baostock_market import replay_observed_bars
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        resolved = _root(root)
+        with connect(resolved) as connection:
+            receipt = replay_observed_bars(connection, resolved, normalization_sha)
+    except Exception:
+        _fail_public_bar_source()
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+def _fail_public_bar_source() -> None:
+    typer.echo("Public market operation failed; check source evidence or PostgreSQL. Details withheld.", err=True)
+    raise typer.Exit(1) from None
+
+
 @app.command("normalize-public-actions")
 def normalize_public_actions(capture_sha: str, plan_sha: str, approval_sha: str, root: Root = None) -> None:
     """Publish four qualified observed snapshots from existing private source evidence."""

@@ -6,6 +6,10 @@ primary Tushare result, select every normalized row that is already inside the
 exact request/batch scope, and never mix supporting-source rows into the
 canonical output.
 
+Each later observed-source binding explicitly declares its retained options.
+The public SDK17 binding also freezes a separate later ingestion clock; older
+bindings keep their original observed-equals-ingested PIT behavior.
+
 Successful and deterministic-failure paths share the same strict preflight.
 Failure persistence itself lives in ``market_normalization_failure`` so a
 failed invocation can never be mistaken for a successful batch manifest.
@@ -39,6 +43,10 @@ from ashare_decision_engine.data.normalizers.baostock import (
     BAOSTOCK_DAILY_SOURCE_SCHEMA_VERSION,
     normalize_baostock_daily_bars,
 )
+from ashare_decision_engine.data.normalizers.baostock_observed import (
+    NORMALIZER as BAOSTOCK_OBSERVED_DAILY_V1,
+)
+from ashare_decision_engine.data.normalizers.baostock_observed import normalize_observed_bars
 from ashare_decision_engine.data.normalizers.common import (
     NormalizationError,
     NormalizedBatch,
@@ -71,6 +79,9 @@ from ashare_decision_engine.data.normalizers.tushare_market import (
     normalize_tushare_daily_bars,
     normalize_tushare_daily_indicators,
     normalize_tushare_suspensions,
+)
+from ashare_decision_engine.data.providers.baostock_observed import (
+    source_clock as public_source_clock,
 )
 from ashare_decision_engine.data.quality import DataQualityError
 from ashare_decision_engine.storage.bronze import LoadedBronzeResult
@@ -224,6 +235,7 @@ class _NormalizerBinding:
     spec: MarketDatasetSpec
     provider: str
     normalize: _MarketNormalizer
+    retained_source_options: bool = False
 
 
 def _normalizer(function: Callable[..., object]) -> _MarketNormalizer:
@@ -264,24 +276,35 @@ _NORMALIZER_BINDINGS: Final[tuple[_NormalizerBinding, ...]] = (
         spec=DAILY_BAR_SPEC,
         provider="csmar",
         normalize=_normalizer(normalize_csmar_daily_bars),
+        retained_source_options=True,
     ),
     _NormalizerBinding(
         version=CSMAR_SUSPENSION_OBSERVED_V1,
         spec=SUSPENSION_SPEC,
         provider="csmar",
         normalize=_normalizer(normalize_csmar_suspensions),
+        retained_source_options=True,
     ),
     _NormalizerBinding(
         version=CSMAR_MEASURES_FACTOR_V1,
         spec=ADJUSTMENT_FACTOR_SPEC,
         provider="csmar",
         normalize=_normalizer(normalize_csmar_measures_factors),
+        retained_source_options=True,
     ),
     _NormalizerBinding(
         version=CSMAR_MEASURES_INDICATOR_V1,
         spec=DAILY_INDICATOR_SPEC,
         provider="csmar",
         normalize=_normalizer(normalize_csmar_measures_indicators),
+        retained_source_options=True,
+    ),
+    _NormalizerBinding(
+        version=BAOSTOCK_OBSERVED_DAILY_V1,
+        spec=DAILY_BAR_SPEC,
+        provider="baostock",
+        normalize=_normalizer(normalize_observed_bars),
+        retained_source_options=True,
     ),
 )
 
@@ -429,9 +452,9 @@ def derive_primary_market_normalization(
     """Derive every canonical row from one exactly covered primary Bronze run.
 
     Supporting runs remain mandatory exact lineage evidence, but version 1
-    never selects their normalized rows.  Calling a normalizer without its
-    optional ``ingested_at`` argument is part of the profile: canonical
-    ``ingested_at`` therefore deterministically equals Bronze ``observed_at``.
+    never selects their normalized rows. Original profiles pin canonical
+    ``ingested_at`` to Bronze ``observed_at``. The observed public SDK17 profile
+    instead replays the explicit normalization clock retained in its closure.
     """
 
     prepared = preflight_primary_market_normalization(
@@ -468,6 +491,7 @@ def derive_primary_market_normalization(
         scope=scope,
         expected_universe=expected_universe,
         primary_provider=primary.result.provider,
+        public_pit=_observed_public_pit(binding, primary.result),
     )
     if table.num_rows != len(primary.result.rows):
         raise MarketNormalizationIntegrityError(
@@ -529,7 +553,7 @@ def preflight_primary_market_normalization(
         raise MarketNormalizationIntegrityError(
             "primary Bronze provider is not registered for the immutable normalizer version"
         )
-    _verify_raw_request_scope(primary.result, scope=scope)
+    _verify_raw_request_scope(primary.result, scope=scope, retained_source_options=binding.retained_source_options)
     _verify_expected_universe_preflight(
         scope=scope,
         expected_universe=expected_universe,
@@ -626,6 +650,7 @@ def derive_primary_market_normalization_failure(
         scope=scope,
         expected_universe=expected_universe,
         primary_provider=prepared.primary_source.result.provider,
+        public_pit=_observed_public_pit(binding, prepared.primary_source.result),
     )
     if table.num_rows != len(prepared.primary_source.result.rows):
         raise MarketNormalizationIntegrityError(
@@ -1066,7 +1091,7 @@ def _verify_expected_universe_preflight(
         )
 
 
-def _verify_raw_request_scope(result: ProviderResult, *, scope: BatchScope) -> None:
+def _verify_raw_request_scope(result: ProviderResult, *, scope: BatchScope, retained_source_options: bool) -> None:
     request = result.request
     if request.start_date != scope.start_date or request.end_date != scope.end_date:
         raise MarketNormalizationIntegrityError(
@@ -1074,10 +1099,9 @@ def _verify_raw_request_scope(result: ProviderResult, *, scope: BatchScope) -> N
         )
     if request.as_of is not None:
         raise MarketNormalizationIntegrityError("market normalization profile requires as_of=None")
-    # CSMAR's registered projection retains complete source queries/calendar in
-    # options. Its pure normalizer replays and checks every selected row. Other
-    # immutable profiles keep their original empty-options contract.
-    if dict(request.options) and result.provider != "csmar":
+    # Only exact immutable bindings opt into retained source closures. The
+    # older Tushare and BaoStock cross-check profiles keep their old contracts.
+    if dict(request.options) and not retained_source_options:
         raise MarketNormalizationIntegrityError(
             "market normalization profile requires empty provider options"
         )
@@ -1184,6 +1208,14 @@ def _verify_normalized_batch_binding(
         )
 
 
+def _observed_public_pit(binding: _NormalizerBinding, result: ProviderResult) -> tuple[datetime, datetime, str] | None:
+    # The new observed profile freezes its actual later normalization clock in
+    # Bronze. Every pre-existing immutable profile retains observed==ingested.
+    if binding.version != BAOSTOCK_OBSERVED_DAILY_V1:
+        return None
+    return result.observed_at, public_source_clock(result.request.options["normalized_at"]), result.request_id
+
+
 def _verify_derived_scope(
     table: pa.Table,
     *,
@@ -1191,6 +1223,7 @@ def _verify_derived_scope(
     scope: BatchScope,
     expected_universe: ExpectedUniverseSnapshot | None,
     primary_provider: str,
+    public_pit: tuple[datetime, datetime, str] | None = None,
 ) -> None:
     if scope.full_expected_universe:
         if expected_universe is None:  # guaranteed by the strict preflight
@@ -1224,10 +1257,15 @@ def _verify_derived_scope(
             raise MarketNormalizationIntegrityError(
                 f"replayed row {index} PIT lineage is not a mapping"
             )
+        valid_clocks = pit.get("observed_at") == pit.get("ingested_at")
+        if public_pit is not None:
+            observed, ingested, run_id = public_pit
+            valid_clocks = (pit.get("observed_at") == observed and pit.get("available_at") == observed
+                            and pit.get("ingested_at") == ingested and pit.get("ingestion_run_id") == run_id)
         if (
             row["provider"] != primary_provider
             or pit.get("ingestion_run_id") is None
-            or pit.get("observed_at") != pit.get("ingested_at")
+            or not valid_clocks
         ):
             raise MarketNormalizationIntegrityError(
                 f"replayed row {index} violates the deterministic primary PIT profile"
