@@ -163,6 +163,14 @@ AKShare/BaoStock current-identity observations are cross-check evidence only: wi
 effective-date and availability evidence they must never be backfilled into historical
 membership.
 
+CSMAR's bounded `TRDNEW_Dalyr` risk-status projection has an offline replay adapter
+(`csmar.daily-risk-status-coverage.v1`). It verifies successful COUNT/QUERY pairs,
+the exact four-field dictionary, actual capture clocks and an independent natural-day
+calendar. Native labels 1/2/3 map to normal/ST/*ST observations; other regimes fail
+closed. Holiday and carried-forward rows cannot fill missing session observations.
+This reports session coverage only: it does not publish legal-listing or continuous
+risk intervals, attest live-source acceptance, or backdate availability.
+
 Accepted reference batches are published as immutable, content-addressed Silver Parquet
 versions with checksummed manifests. SQLite records provider-run state, dataset-version
 metadata and watermarks; it does not replace Parquet as the analytical source of truth. P1
