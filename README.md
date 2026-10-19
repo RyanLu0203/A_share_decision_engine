@@ -552,7 +552,9 @@ uv run --no-sync pytest -n 4 --dist worksteal --cov=ashare_decision_engine --cov
 
 CI partitions every core test across four disjoint shards, runs the Forecast modules with
 ML extras, and requires all five coverage files before enforcing aggregate coverage of 75%.
-Modules stay in one shard and one worker so their full input-closure fixtures are reused.
+Scheduling uses a versioned work-weight profile for expensive closure replays and collected
+case counts for unprofiled modules. Modules stay in one shard and one worker so their full
+input-closure fixtures are reused; the weights do not predict or guarantee wall-clock time.
 Core tests whose names mention forecasts remain included. CLI network-opt-in tests exercise
 both plain and colored terminal errors, compare their unstyled messages, and reject access
 before private source setup in either mode.

@@ -1,4 +1,4 @@
-"""Exhaustive, count-balanced pytest-module sharding with a fresh process.
+"""Exhaustive pytest-module sharding with versioned replay-cost weights.
 
 Forecast modules run with ML extras in their own job. All other modules,
 including tests whose names mention forecasts, belong to the core family.
@@ -17,6 +17,31 @@ import sys
 from pathlib import Path
 
 import pytest
+
+REPLAY_COST_PROFILE = "immutable-closure-module-work.v1"
+# Conservative relative work weights; unprofiled modules use their case counts.
+# These affect scheduling only, never test selection or coverage requirements.
+REPLAY_MODULE_WEIGHTS = {
+    "tests/test_daily_operations.py": 2700,
+    "tests/test_postgres_state.py": 2550,
+    "tests/test_portfolio_policy.py": 1360,
+    "tests/test_market_sector_baseline.py": 800,
+    "tests/test_market_regime.py": 750,
+}
+
+
+def shard_modules(by_module: dict[str, list[str]], shard_count: int) -> list[list[str]]:
+    if shard_count < 1:
+        raise ValueError("shard count must be positive")
+    buckets: list[list[str]] = [[] for _ in range(shard_count)]
+    loads = [0] * shard_count
+    weights = {module: max(len(nodes), REPLAY_MODULE_WEIGHTS.get(module, 0))
+               for module, nodes in by_module.items()}
+    for module in sorted(by_module, key=lambda path: (-weights[path], path)):
+        bucket = min(range(shard_count), key=lambda index: (loads[index], len(buckets[index]), index))
+        buckets[bucket].extend(by_module[module])
+        loads[bucket] += weights[module]
+    return buckets
 
 
 class Collection:
@@ -53,19 +78,15 @@ def main() -> int:
     by_module: dict[str, list[str]] = {}
     for node in collection.nodeids:
         by_module.setdefault(node.split("::", 1)[0], []).append(node)
-    buckets: list[list[str]] = [[] for _ in range(args.shards)]
-    # Largest modules first, deterministic path/shard tie-breaks. Balance the
-    # number of cases without splitting module-scoped fixture preparation.
-    for module in sorted(by_module, key=lambda path: (-len(by_module[path]), path)):
-        bucket = min(range(args.shards), key=lambda index: (len(buckets[index]), index))
-        buckets[bucket].extend(by_module[module])
+    buckets = shard_modules(by_module, args.shards)
     selected = sorted(buckets[args.shard])
     if args.list_only:
         print(json.dumps(selected))
         return 0
     if not selected:
         parser.error("selected shard is empty")
-    print(f"{args.family} shard {args.shard + 1}/{args.shards}: {len(selected)} of {len(collection.nodeids)} tests", flush=True)
+    print(f"{args.family} shard {args.shard + 1}/{args.shards}: {len(selected)} of {len(collection.nodeids)} tests; "
+          f"cost profile {REPLAY_COST_PROFILE}", flush=True)
     pytest_args = args.pytest_args[1:] if args.pytest_args[:1] == ["--"] else args.pytest_args
     # Collection imports must not leak module state into the execution process.
     return subprocess.run([sys.executable, "-m", "pytest", *selected, *pytest_args], cwd=root, check=False).returncode
