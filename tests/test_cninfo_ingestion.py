@@ -59,6 +59,63 @@ def test_official_identity_query_and_real_byte_hash_are_replayable():
     assert record.byte_size == len(BODY)
 
 
+@pytest.mark.parametrize("org_id", ["gssz0001234", "9900012345"])
+def test_official_issuer_ids_are_used_unchanged_for_another_security(org_id):
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        assert "Token" not in request.headers and "Authorization" not in request.headers
+        if str(request.url) == cninfo.IDENTITY_URL:
+            assert parse_qs(request.content.decode())["keyWord"] == ["001234"]
+            return httpx.Response(200, json=[{"code": "001234", "category": "A股", "orgId": org_id}])
+        if str(request.url) == cninfo.QUERY_URL:
+            assert parse_qs(request.content.decode())["stock"] == [f"001234,{org_id}"]
+            row = {**official_row(), "secCode": "001234"}
+            return httpx.Response(200, json={"announcements": [row], "totalAnnouncement": 1, "hasMore": False})
+        assert str(request.url) == cninfo.FILE_BASE+official_row()["adjunctUrl"]
+        return httpx.Response(200, content=BODY)
+
+    capture, documents = cninfo.capture("001234.SZ", START, END, transport=httpx.MockTransport(handle))
+    native = {**source_row(), "Symbol": "001234"}
+    records = cninfo.normalize(capture, documents, [native], symbol="001234.SZ", start=START, end=END, run_id="synthetic")
+    assert len(requests) == 3 and records[0].symbols == ("001234.SZ",)
+    assert capture["identity_response"][0]["orgId"] == org_id
+
+
+@pytest.mark.parametrize("org_id", ["990001234", "99000123456", "٩٩٠٠٠١٢٣٤٥",
+                                   "9900012345,other", "9900012345&stock=000002", " 9900012345"])
+def test_invalid_numeric_issuer_identity_stops_before_disclosure_query(org_id):
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        assert str(request.url) == cninfo.IDENTITY_URL
+        return httpx.Response(200, json=[{"code": "001234", "category": "A股", "orgId": org_id}])
+
+    with pytest.raises(CsmarError):
+        cninfo.capture("001234.SZ", START, END, transport=httpx.MockTransport(handle))
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "other_security", "other_category"])
+def test_numeric_issuer_identity_still_requires_one_exact_a_share_match(mutation):
+    rows = [{"code": "001234", "category": "A股", "orgId": "9900012345"}]
+    if mutation == "duplicate":
+        rows *= 2
+    elif mutation == "other_security":
+        rows[0]["code"] = "001235"
+    else:
+        rows[0]["category"] = "B股"
+
+    def handle(request):
+        assert str(request.url) == cninfo.IDENTITY_URL
+        return httpx.Response(200, json=rows)
+
+    with pytest.raises(CsmarError):
+        cninfo.capture("001234.SZ", START, END, transport=httpx.MockTransport(handle))
+
+
 @pytest.mark.parametrize("mutation", ["identity", "count", "redirect", "url", "budget"])
 def test_changed_or_oversized_source_is_rejected_without_network_retry(mutation):
     with pytest.raises(CsmarError):

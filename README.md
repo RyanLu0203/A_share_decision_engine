@@ -559,6 +559,11 @@ Core tests whose names mention forecasts remain included. CLI network-opt-in tes
 both plain and colored terminal errors, compare their unstyled messages, and reject access
 before private source setup in either mode.
 
+The bounded CNINFO disclosure adapter uses the exact A-share issuer ID returned by the
+official lookup. Both legacy `gssz` IDs and ten-digit numeric IDs are supported; the ID is
+never constructed from a ticker. Ambiguous matches and malformed IDs stop before querying
+disclosures. Supporting an issuer ID does not attest its historical disclosure coverage.
+
 The macOS LightGBM wheel also requires the OpenMP runtime. Install it once with
 `brew install libomp` before running the native LightGBM round-trip or the complete quality
 gate. Linux CI obtains the required runtime through its platform wheel.

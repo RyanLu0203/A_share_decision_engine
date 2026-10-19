@@ -37,7 +37,9 @@ def _scope(symbol: str, start: date, end: date) -> None:
 
 def query_request(symbol: str, start: date, end: date, org_id: str) -> dict[str, str]:
     _scope(symbol, start, end)
-    if re.fullmatch(r"gssz\d{7,20}", org_id) is None:
+    # The official lookup returns both legacy gssz IDs and ten-digit IDs.
+    # Keep either value opaque; neither is derived from the security code.
+    if re.fullmatch(r"(?:gssz[0-9]{7,20}|[0-9]{10})", org_id) is None:
         raise ValueError("official SZSE issuer identity is missing")
     return {"pageNum": "1", "pageSize": "30", "column": "szse", "tabName": "fulltext",
             "stock": f"{symbol[:6]},{org_id}", "seDate": f"{start}~{end}", "searchkey": "", "secid": "",
