@@ -93,6 +93,11 @@ Directories are added only when real code lands. The project deliberately avoids
 新数据 SQL 存储采用 **PostgreSQL，不使用 SQLite**。CSMAR 原始 CSV/API 行、标准化
 日行情及质量摘要保存在 PostgreSQL 的 `csmar` schema 中；支持事务写入、重复导入幂等、
 从原始数据重算并校验数据库记录。参见 [CSMAR + PostgreSQL 本机使用说明](docs/CSMAR_POSTGRES.md)。
+
+CSMAR 拒绝响应可保留经类型校验的原生数字错误码，通用错误分类保持兼容。
+服务端文本和凭据不会复制到诊断；HTTP、传输及格式错误不从响应内容猜测原生码。
+错误码本身不证明配额或恢复时间，也不会触发自动重试。
+
 P1–P11 的可变状态使用 PostgreSQL `state` schema；Parquet/DuckDB 分析读链保持不变。
 已有 SQLite 状态可通过显式命令备份、逐表比对后切换，旧库保留为离线备份。
 CSMAR 的独立核心契约验收现支持固定官方字段单位说明、数值精度、成交量价一致性与

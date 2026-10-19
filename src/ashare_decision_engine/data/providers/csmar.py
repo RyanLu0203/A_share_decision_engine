@@ -23,9 +23,14 @@ FIELDS = ("Stkcd", "Trddt", "Opnprc", "Hiprc", "Loprc", "Clsprc", "Dnshrtrd", "D
 class CsmarError(ValueError):
     """A sanitized API failure; never includes server messages or credentials."""
 
-    def __init__(self, message: str, *, code: str = "CSMAR_REQUEST_FAILED") -> None:
+    def __init__(
+        self, message: str, *, code: str = "CSMAR_REQUEST_FAILED", native_code: int | None = None,
+    ) -> None:
+        if native_code is not None and (type(native_code) is not int or native_code == 0):
+            raise ValueError("native failure code must be a nonzero integer or None")
         super().__init__(message)
         self.code = code
+        self.native_code = native_code
 
 
 def download_unit_manual() -> bytes:
@@ -121,6 +126,7 @@ class CsmarClient:
                     if envelope["code"] == -3004
                     else "CSMAR rejected request; check entitlement or query cooldown",
                     code="CSMAR_AUTH_REQUIRED" if envelope["code"] == -3004 else "CSMAR_REQUEST_FAILED",
+                    native_code=envelope["code"],
                 )
             if "data" not in envelope:
                 raise CsmarError("CSMAR response missing data")
