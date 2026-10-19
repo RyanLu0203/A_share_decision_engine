@@ -523,6 +523,51 @@ canonical profile completeness and revision/correction population admission are
 separate remaining gates. Original publication dates and actual acquisition
 times remain distinct, and the evidence grants no historical availability.
 
+### Retaining and assessing an observed financial-source review
+
+```bash
+uv run --no-sync ashare-decision csmar retain-statement-review /absolute/review.json
+uv run --no-sync ashare-decision csmar assess-statement-review REVIEW_RECEIPT_SHA256 2026-10-19T08:00:00+00:00
+```
+
+`cninfo.original-income-observed-review.v1` is a strict, canonical input contract
+for the existing two-original source epoch. It binds the full-PDF replay digest,
+official issuer lookup, contiguous publication-date query intervals, actual query
+and review clocks, and the exact sorted metadata/body population. Each interval
+uses the existing single-page/31-date query profile. An explicit zero response
+closes only that interval; it creates no document or whole-market population.
+
+Every observed document supplies a repository-relative PDF reference, actual body
+observation, review extent, hash-pinned JSON/PNG evidence and exactly one relation
+to each original statement. The input model is
+`data.providers.cninfo_financial_review.FinancialSourceReview`. Selected pages
+cannot declare a full-body negative finding. A pre-original-publication relation
+must precede the target's original publication day; same-day and later documents
+cannot be excluded by that guard. Unresolved and declared-replacement relations
+remain explicit. Hashes bind declarations to bytes, not to semantic truth.
+
+Retention first replays the pinned original PDFs with their unchanged parser
+limits and validates every input artifact before publication. The separate
+retention budget is 2 MiB for the review input, 20 MiB per PDF/JSON/PNG artifact,
+and 128 MiB for the deduplicated corpus; it does not widen any PDF parsing budget.
+JSON evidence must identify a CNINFO declaration, rather than an arbitrary local
+JSON file. Immutable Bronze retains the input and complete referenced files; a
+content-addressed receipt preserves the first actual retention time. Exact
+retention retries recover that identity after an interrupted final publication.
+
+Assessment uses only the retained data bundle, including the original PDF replay
+closure. It requires an explicit observed UTC decision time, reports unavailable
+evidence before the maximum review/retention/conservative publication clock, and
+never fetches or repairs missing files. It needs neither staging files nor SQL.
+It emits document/relation counts and specific blockers; unresolved replacements
+require a new source epoch. This review-assessment profile always preserves
+`correction_population_attested=false` and `source_acceptance_complete=false`.
+It is an executable evidence-integrity/readiness boundary, not the separate final
+source-admission policy. It neither edits original normalization/registration
+receipts nor writes canonical facts, provider runs, watermarks, accounts or P3/P9
+decisions. Full original-body reading, removed/future history, source acceptance
+and all eleven P3 roots plus the independent universe remain distinct concerns.
+
 ## Historical market backfill
 
 ```bash

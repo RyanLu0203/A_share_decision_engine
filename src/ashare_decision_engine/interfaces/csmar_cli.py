@@ -475,6 +475,34 @@ def replay_normalized_statements(normalization_sha: str, root: Root = None) -> N
     typer.echo(json.dumps(receipt, sort_keys=True))
 
 
+@app.command("retain-statement-review")
+def retain_statement_review(review_json: Path, root: Root = None) -> None:
+    """Retain a closed observed metadata/body review without admitting a source."""
+    from ashare_decision_engine.storage.cninfo_financial_reviews import retain_financial_review
+
+    try:
+        receipt = retain_financial_review(_root(root), review_json)
+    except Exception:
+        typer.echo("Official financial review retention failed; check the closed query scope, pinned originals and review files.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("assess-statement-review")
+def assess_statement_review(review_sha: str, decision_time: str, root: Root = None) -> None:
+    """Read-only source-review readiness and explicit point-in-time blockers."""
+    from datetime import datetime
+
+    from ashare_decision_engine.storage.cninfo_financial_reviews import assess_financial_review
+
+    try:
+        result = assess_financial_review(_root(root), review_sha, decision_time=datetime.fromisoformat(decision_time))
+    except Exception:
+        typer.echo("Official financial review assessment failed; retain prior evidence and inspect the exact bundle and UTC decision time.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(result, sort_keys=True))
+
+
 @app.command("register-public-statements")
 def register_public_statements(normalization_sha: str, root: Root = None) -> None:
     """Register two native statements and their six-fact Silver version separately."""
