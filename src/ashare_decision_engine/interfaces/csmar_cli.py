@@ -432,6 +432,34 @@ def normalize_public_statements(source_sha: str, root: Root = None) -> None:
     typer.echo(json.dumps(receipt, sort_keys=True))
 
 
+@app.command("archive-public-statement-pdfs")
+def archive_public_statement_pdfs(
+    source_sha: str, annual_pdf: Path, interim_pdf: Path, root: Root = None,
+) -> None:
+    """Retain and reparse both pinned original PDFs without network or SQL writes."""
+    from ashare_decision_engine.storage.cninfo_financial_documents import archive_full_documents
+
+    try:
+        receipt = archive_full_documents(_root(root), source_sha, annual_pdf, interim_pdf)
+    except Exception:
+        typer.echo("Official financial PDF archive failed; check the source capture, original files and local immutable storage.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
+@app.command("replay-statement-pdfs")
+def replay_statement_pdfs(replay_sha: str, root: Root = None) -> None:
+    """Read-only full original-byte and selected-table parser replay."""
+    from ashare_decision_engine.storage.cninfo_financial_documents import replay_full_documents
+
+    try:
+        receipt = replay_full_documents(_root(root), replay_sha)
+    except Exception:
+        typer.echo("Official financial PDF replay failed; retain the prior evidence and inspect the pinned local bundle.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(receipt, sort_keys=True))
+
+
 @app.command("replay-normalized-statements")
 def replay_normalized_statements(normalization_sha: str, root: Root = None) -> None:
     """Offline exact native-to-Silver/report replay without dataset promotion."""

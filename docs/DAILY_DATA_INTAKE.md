@@ -167,9 +167,11 @@ dictionary and a source-linked Markdown verification report. A separate
 content-addressed normalization manifest binds native and canonical counts,
 Bronze/dictionary/Silver/report hashes, normalization code/config identity and
 the actual ingestion clock. Repeating publication replays its first identity.
-Offline replay rebuilds the facts from the pinned source table projection and
-checks every stored fact and rendered report byte. Full PDF bodies are not
-retained and this does not claim a full-document offline parser rerun.
+Offline normalization replay rebuilds the facts from the pinned source table
+projection and checks every stored fact and rendered report byte. That receipt
+does not retain full PDF bodies or claim a full-PDF parser rerun. The separate
+explicit full-document archive below closes the original-byte replay boundary
+without changing the normalization receipt or its acceptance flags.
 
 Disclosure dates use Shanghai end-of-day publication timestamps. Locally usable
 availability starts at actual source observation; the later normalization clock
@@ -475,11 +477,44 @@ Comparative amounts are not imported as original prior-period facts; total net
 profit is not substituted for attributable-to-parent profit.
 
 The complete metadata, selected table pages and actual observation clocks are
-stored in `csmar.public_financial_evidence` and Bronze. Full PDF bodies are
-discarded after extraction. Offline replay verifies SQL bytes and reproduces the
+stored in `csmar.public_financial_evidence` and Bronze. The capture command
+discards full PDF bodies after extraction. Its offline replay verifies SQL bytes and reproduces the
 native projection from the independently pinned table evidence; it does not claim
 to reparse an unretained full PDF. No P10 body-retention or model-transmission
 permission is inferred.
+
+### Retaining and replaying the complete original PDFs
+
+```bash
+uv run --no-sync ashare-decision csmar archive-public-statement-pdfs SOURCE_CAPTURE_SHA256 /absolute/annual-original.pdf /absolute/interim-original.pdf
+uv run --no-sync ashare-decision csmar replay-statement-pdfs REPLAY_SHA256
+```
+
+The separate `cninfo.original-income-full-pdf-replay.v1` contract accepts only
+the two original PDFs pinned by the existing source epoch. Both files must match
+the exact original SHA-256 and byte size. The existing isolated parser reparses
+the two selected income-statement pages in each full PDF and requires exact
+equality with the captured native table evidence. Both inputs pass before any
+durable publication. Changed originals, missing files, symbolic links, unbounded
+inputs, parser failures and different table text fail closed. The parser's
+existing byte/page/CPU/memory limits remain unchanged.
+
+An immutable Bronze bundle retains both complete PDFs and a canonical copy of
+the original source capture. A content-addressed replay manifest binds those
+bytes, both selected-page hashes and page numbers, the original observation
+clock and a separate actual full-document retention clock. Exact retries retain
+the first retention identity, including recovery after interruption before final
+replay-manifest publication. Read-only replay works from the retained data bundle
+after staging PDFs and the private capture file are removed. It requires every
+retained artifact and never fetches or repairs missing evidence.
+
+These commands use no network or SQL connection and do not change PostgreSQL
+sources, watermarks, canonical financial facts or registrations. Complete bytes
+plus selected-page reparse do not attest semantic reading of every page,
+correction/replacement population completeness, historical availability or full
+source acceptance. Existing table-capture and normalization receipts remain
+unchanged. All eleven P3 roots and the independent expected universe still gate
+daily decisions. This archive grants no P10 model-transmission permission.
 
 Two native statement observations remain two source rows, before canonical
 normalization. No Silver fundamental dataset, successful canonical provider run
