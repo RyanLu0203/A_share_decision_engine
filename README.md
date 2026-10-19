@@ -171,8 +171,15 @@ closed. Holiday and carried-forward rows cannot fill missing session observation
 This reports session coverage only: it does not publish legal-listing or continuous
 risk intervals, attest live-source acceptance, or backdate availability.
 
+The SZSE current A-share directory replay profile verifies an unfiltered, actual-date
+metadata page against its complete native XLSX export. It requires the declared total,
+unique literal-text security codes, exact headers, actual capture clocks and matching
+first-page identity fields. Both Main Board and ChiNext entries remain in the observed
+population. These are current identity cross-checks only; source share-count units,
+historical names, risk intervals and the canonical expected universe remain separate.
+
 Accepted reference batches are published as immutable, content-addressed Silver Parquet
-versions with checksummed manifests. SQLite records provider-run state, dataset-version
+versions with checksummed manifests. PostgreSQL records provider-run state, dataset-version
 metadata and watermarks; it does not replace Parquet as the analytical source of truth. P1
 stores effective-dated taxonomy nodes. P3 uses the separate
 `industry_membership_history.v1` contract, pure PIT resolver and typed immutable Silver
