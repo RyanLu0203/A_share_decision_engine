@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from ashare_decision_engine.storage.event_text import (
     load_event_text,
     load_parsed_extraction,
     parse_event_pdf,
+    pdf_pages,
     record_parsed_extraction,
 )
 from ashare_decision_engine.storage.manifest import sha256_bytes
@@ -30,7 +33,7 @@ from test_decision_snapshot_storage import _build_snapshot, _layout, _publish_re
 from test_event_evidence import CUTOFF, POLICY, RETAINED, _doc, _retain
 
 
-def pdf_fixture(*, encrypted: bool = False, blank: bool = False) -> bytes:
+def pdf_fixture(*, encrypted: bool = False, blank: bool = False, padding: int = 0) -> bytes:
     writer = PdfWriter()
     page = writer.add_blank_page(width=300, height=200)
     if not blank:
@@ -43,6 +46,8 @@ def pdf_fixture(*, encrypted: bool = False, blank: bool = False) -> bytes:
         page[NameObject("/Contents")] = stream
     if encrypted:
         writer.encrypt("fixture-password")
+    if padding:
+        writer.add_metadata({"/FixturePadding": "x" * padding})
     output = io.BytesIO()
     writer.write(output)
     return output.getvalue()
@@ -92,3 +97,75 @@ def test_cross_page_span_is_not_a_quote(tmp_path: Path) -> None:
     assert document.page_for_span(8, 14) == 2
     with pytest.raises(ValueError, match="crosses pages"):
         document.page_for_span(0, 14)
+
+
+def test_large_pdf_survives_worker_startup_before_stdin_is_read(monkeypatch) -> None:
+    from ashare_decision_engine.storage import event_text
+
+    original_popen = subprocess.Popen
+
+    def delayed_worker(args, **kwargs):
+        if args[-1] != "ashare_decision_engine.data.pdf_worker":
+            return original_popen(args, **kwargs)
+        return original_popen([sys.executable, "-I", "-c",
+            "import runpy,time;time.sleep(0.3);"
+            "runpy.run_module('ashare_decision_engine.data.pdf_worker',run_name='__main__')"], **kwargs)
+
+    monkeypatch.setattr(event_text.subprocess, "Popen", delayed_worker)
+    body = pdf_fixture(padding=2_000_000)
+    assert len(body) > 2_000_000
+    assert pdf_pages(body) == ("Research investment planned.",)
+
+
+@pytest.mark.parametrize("rss_result", [b"786433", b"invalid", OSError(), subprocess.TimeoutExpired("ps", 1)])
+def test_rss_watchdog_rejects_and_reaps_worker(monkeypatch, rss_result) -> None:
+    from types import SimpleNamespace
+
+    from ashare_decision_engine.storage import event_text
+
+    original_popen = subprocess.Popen
+    processes = []
+
+    def slow_worker(args, **kwargs):
+        process = original_popen([sys.executable, "-I", "-c", "import time;time.sleep(30)"], **kwargs)
+        processes.append(process)
+        return process
+
+    def rss(*args, **kwargs):
+        if isinstance(rss_result, Exception):
+            raise rss_result
+        return SimpleNamespace(returncode=0, stdout=rss_result)
+
+    monkeypatch.setattr(event_text.subprocess, "Popen", slow_worker)
+    monkeypatch.setattr(event_text.subprocess, "run", rss)
+    monkeypatch.setattr(event_text.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="RSS budget"):
+        pdf_pages(pdf_fixture())
+    assert len(processes) == 1 and processes[0].poll() is not None
+
+
+def test_wall_clock_timeout_reaps_worker(monkeypatch) -> None:
+    from ashare_decision_engine.storage import event_text
+
+    original_popen = subprocess.Popen
+    processes = []
+
+    def slow_worker(args, **kwargs):
+        process = original_popen([sys.executable, "-I", "-c", "import time;time.sleep(30)"], **kwargs)
+        communicate = process.communicate
+
+        def bounded_communicate(input=None, timeout=None):
+            if input is not None:
+                assert timeout == 15
+                timeout = 0.2
+            return communicate(input=input, timeout=timeout)
+
+        process.communicate = bounded_communicate
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(event_text.subprocess, "Popen", slow_worker)
+    monkeypatch.setattr(event_text.sys, "platform", "linux")
+    with pytest.raises(ValueError, match="timed out"):
+        pdf_pages(pdf_fixture())
+    assert len(processes) == 1 and processes[0].poll() is not None

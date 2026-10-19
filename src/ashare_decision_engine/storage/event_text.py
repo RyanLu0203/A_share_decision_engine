@@ -3,7 +3,7 @@
 import json
 import subprocess
 import sys
-import time
+import threading
 from datetime import datetime
 
 from ashare_decision_engine.data.event_evidence import (
@@ -40,28 +40,42 @@ def pdf_pages(body: bytes) -> tuple[str, ...]:
             [sys.executable, "-I", "-m", "ashare_decision_engine.data.pdf_worker"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ) as process:
-            deadline = time.monotonic() + 15
-            incoming: bytes | None = body
-            try:
-                while True:
+            stopped = threading.Event()
+            over_budget = threading.Event()
+
+            def monitor_memory() -> None:
+                while not stopped.wait(0.1):
+                    if sys.platform != "darwin":
+                        continue
                     try:
-                        output, _ = process.communicate(input=incoming, timeout=0.1)
-                        break
-                    except subprocess.TimeoutExpired:
-                        incoming = None
-                        if time.monotonic() > deadline:
-                            raise ValueError("PDF parser timed out") from None
-                        if sys.platform == "darwin":
-                            rss = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(process.pid)],
-                                                 capture_output=True, timeout=1, check=False)
-                            if rss.returncode == 0 and int(rss.stdout.strip() or b"0") > 768 * 1024:
-                                raise ValueError("PDF parser exceeded RSS budget") from None
+                        rss = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(process.pid)],
+                                             capture_output=True, timeout=1, check=False)
+                        if rss.returncode == 0 and int(rss.stdout.strip() or b"0") > 768 * 1024:
+                            over_budget.set()
+                            process.kill()
+                            return
+                    except (OSError, ValueError, subprocess.TimeoutExpired):
+                        over_budget.set()
+                        process.kill()
+                        return
+
+            watchdog = threading.Thread(target=monitor_memory, daemon=True)
+            watchdog.start()
+            try:
+                # Finish delivering stdin while the RSS watchdog runs separately.
+                # Resuming communicate with input=None can strand unwritten bytes
+                # after a short timeout while the worker waits for stdin EOF.
+                output, _ = process.communicate(input=body, timeout=15)
+                if over_budget.is_set():
+                    raise ValueError("PDF parser exceeded RSS budget")
                 if process.returncode != 0 or len(output) > 1_500_000:
                     raise ValueError("PDF extraction failed; unsupported, encrypted, malformed or resource limited")
             finally:
+                stopped.set()
                 if process.poll() is None:
                     process.kill()
                     process.communicate()
+                watchdog.join(timeout=2)
         pages = json.loads(output)
         if not isinstance(pages, list) or not all(type(page) is str for page in pages):
             raise ValueError("invalid parser output")

@@ -1557,7 +1557,11 @@ Source/response inputs are size-limited by the versioned policy. Original UTF-8 
 retains its existing v1 trace. PDF uses separate `event-text.v1` and `event-text-extraction.v1`
 contracts with `pypdf-6.19.0-plain.v1`, original/derived hashes and page mapping; each quote must
 stay inside one page of the exact joined text. Load re-extracts the original PDF. Parsing must
-follow retention and precede generation. HTML/OCR remain unsupported. Explicit DeepSeek calls
+follow retention and precede generation. The isolated parser delivers the complete source through
+one bounded stdin exchange while a separate Darwin RSS watchdog enforces the existing memory
+limit. Its 15-second wall clock, 10-second CPU, 768-MiB memory, 16-MiB input, 100-page and
+250,000-character text limits remain unchanged; timeout or watchdog failure kills and reaps the
+worker. HTML/OCR remain unsupported. Explicit DeepSeek calls
 retain local transport receipts, which are not cryptographic provider attestations; replay
 reconstructs the request and validates response/trace/clock bindings without network access.
 All source knowledge, local retention, generation and recording clocks must be <= the cutoff.
