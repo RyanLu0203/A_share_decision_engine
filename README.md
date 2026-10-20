@@ -358,6 +358,17 @@ contiguous sequences are restatements, and the opaque top-level `revision_id` mu
 lineage. The literal records a provider/source assertion that the rows form one statement
 snapshot; even with a metric profile, it proves only the profile's required metrics rather
 than every economically possible line item.
+
+The separate closed CNINFO nonbank epoch can retain both full original PDFs and
+replay two native annual/interim document rows into twelve current-period facts
+across balance, income and cash-flow statements. It uses a scale-one yuan
+dictionary, preserves total versus parent-attributable profit, and does not publish
+comparatives as new earlier originals. PostgreSQL, Bronze, full-PDF reparse,
+dictionary and Silver lineage remain verifiable on retry. This publication does
+not establish correction-population completeness, operational source admission or
+a complete daily snapshot; the existing bank epoch is unchanged. See
+[daily source intake](docs/DAILY_DATA_INTAKE.md).
+
 The pure `fundamental_statement_at` resolver validates the entire supplied history, filters on
 both `published_at` and `available_at`, and atomically selects the highest eligible revision.
 It never combines metrics from different revisions. With no `expected_metrics`, raw inspection

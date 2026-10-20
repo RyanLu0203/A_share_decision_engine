@@ -89,6 +89,39 @@ source selection, the other required datasets, all eleven P3 inputs and the
 independent expected universe still gate complete daily decisions. The legacy
 BaoStock cross-check, Tushare and CSMAR normalizer meanings remain unchanged.
 
+## Pinned original nonbank financial statements
+
+`data.providers.cninfo_nonbank_financial` and
+`data.normalizers.cninfo_nonbank_financial` own a separate closed source epoch
+for the retained 001356.SZ 2025 annual and 2026 interim original filings. They
+require the exact document identities, original byte sizes/hashes, selected
+page/parser hashes, metadata issuer/publication evidence and actual acquisition
+clocks. The existing bank source epoch and its million-yuan conversion remain
+unchanged. Unreviewed or revised documents require a different reviewed epoch.
+
+`storage.cninfo_nonbank_fundamentals.publish_original_statements` accepts the
+source payload and both local original PDFs. It reparses the pinned pages before
+publication, retains the native two-document source in PostgreSQL/Bronze, archives
+both full PDFs, and publishes the dictionary and twelve typed current-period
+facts to immutable Silver. `replay_original_statements` checks the original SQL,
+Bronze, PDF bytes/reparse, dictionary, facts, counts and publication lineage
+without provider calls or registry writes. The first successful publication and
+its ingestion time are reused on exact retry.
+
+The source count is two documents covering six statements, separately from twelve
+canonical facts. Assets use the period-end instant; income and cash flows remain
+calendar-year-to-date. Amounts stay in CNY yuan with scale one. Total consolidated
+net profit and profit attributable to the parent have different metric names;
+neither substitutes for parent-company-only profit. Comparative columns remain
+source evidence and are not published as new earlier originals. Original reported
+publication dates are conservatively represented at Shanghai end of day, while
+actual acquisition and later normalization clocks remain separate.
+
+This bounded original cohort does not attest corrections, replacements or the
+complete expected financial population. Publication grants no source admission,
+operational registration, complete P3 snapshot, daily decision or action authority.
+All eleven P3 inputs and the independent universe remain required.
+
 ## Observed public back-adjustment factors
 
 ```bash
