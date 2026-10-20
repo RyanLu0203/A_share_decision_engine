@@ -187,6 +187,12 @@ first-page identity fields. Both Main Board and ChiNext entries remain in the ob
 population. These are current identity cross-checks only; source share-count units,
 historical names, risk intervals and the canonical expected universe remain separate.
 
+The separate SZSE short-name history replay checks the complete unfiltered one-page
+event population, exact schema, date boundaries, name-chain continuity and real capture
+clocks. It preserves N/C/ST prefixes and resolves half-open name intervals only within
+the observed date range. Its listing date needs an independently qualified anchor;
+name evidence alone never publishes security-master membership or classifies risk.
+
 Accepted reference batches are published as immutable, content-addressed Silver Parquet
 versions with checksummed manifests. PostgreSQL records provider-run state, dataset-version
 metadata and watermarks; it does not replace Parquet as the analytical source of truth. P1
