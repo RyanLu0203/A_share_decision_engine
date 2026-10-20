@@ -207,14 +207,24 @@ Gu, Kelly and Xiu show that nonlinear ML can improve asset-pricing predictions i
 
 ### Evaluation
 
-- chronological purged walk-forward;
-- Brier/log loss/calibration, not accuracy only;
-- rank IC and precision@K;
-- return/downside by probability bucket;
-- regime-level results;
-- transaction cost and turnover;
-- feature/model drift;
-- frozen test blocks.
+- group every cross-section by signal session and use a chronological expanding
+  train/calibration-fit/calibration-select/test plan;
+- purge earlier rows whose 3/5/10/20-session forward-label interval overlaps a later block and
+  apply an official-session embargo; a fixed row gap is not a substitute;
+- record feature `decision_time`/`as_of_date` separately from label `available_at`; incomplete
+  labels remain explicitly unavailable;
+- report OOS-row Brier/log loss and improvement versus the training-fold base rate, plus
+  the frozen fixed-width 10-bin ECE/reliability evidence rather than accuracy only;
+- report daily rank IC, precision@K/lift, realized net excess return, turnover and P6
+  cost/fill evidence;
+- compare folds and regimes and keep the final test block frozen;
+- monitor feature, prediction and calibration drift without treating distribution shift as
+  automatic proof of performance loss.
+
+This follows chronological financial-ML evaluation rather than random panel-row splitting;
+see [Gu, Kelly & Xiu (2020)](https://academic.oup.com/rfs/article/33/5/2223/5758276). The
+project's label-aware purge is stricter than scikit-learn's fixed-sample
+[`TimeSeriesSplit(gap=...)`](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html).
 
 ## 11. Probability Calibration
 
@@ -223,10 +233,21 @@ Niculescu-Mizil and Caruana (2005) show that common classifiers may produce dist
 Project rule:
 
 - raw LightGBM score is not a probability;
-- calibration uses validation-only predictions;
+- Platt is the default; isotonic requires a sufficiently large later calibration partition
+  containing both classes;
+- calibration uses validation-only predictions and never the frozen test block;
+- default integer/`None` `CalibratedClassifierCV` folds are prohibited for this panel because
+  they are not chronological;
 - calibration is monitored by horizon and regime;
+- Brier and log loss determine probabilistic value; ECE and reliability diagrams diagnose
+  calibration but ECE is bin-sensitive and never the sole gate;
 - probabilities are hidden/disabled when reliability deteriorates;
 - decision policy may use calibrated probability buckets, not false two-decimal precision.
+
+The implementation constraints follow the official
+[scikit-learn calibration guide](https://scikit-learn.org/stable/modules/calibration.html),
+[CalibratedClassifierCV contract](https://scikit-learn.org/stable/modules/generated/sklearn.calibration.CalibratedClassifierCV.html)
+and [Niculescu-Mizil & Caruana (2005)](https://icml.cc/Conferences/2005/proceedings/papers/079_GoodProbabilities_NiculescuMizilCaruana.pdf).
 
 ## 12. Ensembles and Meta-Labeling
 
@@ -277,7 +298,12 @@ Tradability/quality filters + relative strength + trend repair + structural-low 
 
 ### Layer 4 — Forecast challenger
 
-Regularized Logistic and calibrated LightGBM probabilities for 3/5/10/20D excess-return/downside targets.
+Separate regularized Logistic probabilities and Ridge continuous-return/rank estimates for
+3/5/10/20 official trading sessions, followed by a lazy optional calibrated LightGBM
+challenger. Stock and benchmark series are independent and share the same official session
+chain. The current `equal_weight_effective_universe_daily.v1` comparator is research-only and
+survivorship-blocked; no CSI data implementation is claimed. All real-input models remain
+disabled, synthetic evidence cannot grant trading authority, and P8 stays rules-only.
 
 ### Layer 5 — Portfolio fit
 
@@ -314,8 +340,10 @@ A later item cannot be pulled forward merely because it is technically exciting.
 - Ang, A., Hodrick, R., Xing, Y. & Zhang, X. (2006), “The Cross-Section of Volatility and Expected Returns,” *Journal of Finance*, DOI `10.1111/j.1540-6261.2006.00836.x`.
 - Moreira, A. & Muir, T. (2017), “Volatility-Managed Portfolios,” *Journal of Finance*, DOI `10.1111/jofi.12513`.
 - Black, F. & Litterman, R. (1992), “Global Portfolio Optimization,” *Financial Analysts Journal*, DOI `10.2469/faj.v48.n5.28`.
-- Niculescu-Mizil, A. & Caruana, R. (2005), “Predicting Good Probabilities with Supervised Learning,” ICML, DOI `10.1145/1102351.1102430`.
-- Gu, S., Kelly, B. & Xiu, D. (2020), “Empirical Asset Pricing via Machine Learning,” *Review of Financial Studies*, DOI `10.1093/rfs/hhaa009`.
+- [Niculescu-Mizil, A. & Caruana, R. (2005), “Predicting Good Probabilities with Supervised Learning,” ICML](https://icml.cc/Conferences/2005/proceedings/papers/079_GoodProbabilities_NiculescuMizilCaruana.pdf), DOI `10.1145/1102351.1102430`.
+- [Gu, S., Kelly, B. & Xiu, D. (2020), “Empirical Asset Pricing via Machine Learning,” *Review of Financial Studies*](https://academic.oup.com/rfs/article/33/5/2223/5758276), DOI `10.1093/rfs/hhaa009`.
+- [Gu, S., Zhang, Y. & Zhou, G., “Machine Learning in the Chinese Stock Market”](https://www.sciencedirect.com/science/article/pii/S0304405X21003743), *Journal of Financial Economics*.
+- [Roelofs et al. (2022), “Mitigating Bias in Calibration Error Estimation”](https://proceedings.mlr.press/v151/roelofs22a.html), AISTATS.
 - Asness, C., Frazzini, A. & Pedersen, L. (2019), “Quality Minus Junk,” *Review of Accounting Studies*, 24, 34–112.
 - Jansen, M., Swinkels, L. & Zhou, W. (2021), “Anomalies in the China A-share Market,” *Pacific-Basin Finance Journal*, DOI `10.1016/j.pacfin.2021.101607`.
 - Li, B., Liu, Z., Teka, H. & Wang, S. (2023), “The Evolvement of Momentum Effects in China,” *Research in International Business and Finance*, DOI `10.1016/j.ribaf.2022.101833`.

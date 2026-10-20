@@ -24,14 +24,14 @@ Sector Allocation
     ↓ sets opportunity/avoidance context
 Stock Ranking
     ↓ identifies candidates
-Forecast Probability
-    ↓ measures conditional upside/downside uncertainty
 Portfolio Fit
     ↓ penalizes concentration and correlation
 Position Sizing
     ↓ applies hard limits and risk budget
 Action State Machine
     ↓ ADD/HOLD/REDUCE/EXIT/WATCH/AVOID
+
+Stock Ranking → Forecast V1 research evidence (disabled side branch; no P8 input)
 ```
 
 No single model can bypass the layers above or override a hard tradability/risk constraint.
@@ -44,11 +44,19 @@ No single model can bypass the layers above or override a hard tradability/risk 
 | Market regime | transparent composite + hysteresis | probabilistic regime challenger | regime label must expose components |
 | Sector rotation | transparent cross-sectional score | constrained ranker/ensemble | no opaque policy-only score |
 | Stock discovery | transparent score and vetoes | constrained learning-to-rank challenger | every exclusion and contribution visible |
-| Forecast | regularized logistic baseline | LightGBM calibrated ensemble | probability only; no direct target weight |
+| Forecast | disabled Logistic/Ridge research baseline | separately promoted calibrated challenger | P7 has no P8/action edge; LightGBM is lazy optional |
 | Portfolio sizing | deterministic risk budget and caps | robust optimizer challenger | hard caps always dominate |
 | Action mapping | deterministic state machine | parameter calibration | model cannot emit free-form trade instructions |
 | News/announcements | structured extraction + evidence summary | better entity/event models | LLM cannot directly set score/weight without validated structured feature |
 | Explanation | templated + LLM-assisted wording | richer evidence synthesis | factual claims must cite stored source evidence |
+
+The current offline P3 source boundary stops before the news/announcement row above becomes a
+decision feature. `announcement_document_metadata.v1` retains immutable official-document
+metadata, exact byte hashes/references and PIT relationships but no source body or LLM output.
+`corporate_action_pit.v1` retains atomic source-state revisions but grants no execution
+eligibility. Both have pure as-of resolvers and manifest-pinned immutable Silver replay; neither
+has a live adapter or accepted population coverage. See
+[`A_SHARE_EVENT_SOURCE_CONTRACT.md`](../research/A_SHARE_EVENT_SOURCE_CONTRACT.md).
 
 ## 3. Market Regime Engine
 
@@ -61,6 +69,13 @@ No single model can bypass the layers above or override a hard tradability/risk 
 - `STRESS` — severe drawdown/volatility/liquidity stress or data uncertainty.
 
 ### 3.2 Component families
+
+The lists below are the target feature inventory. P4 v1 deliberately implements a narrower,
+fully attributed subset: 20/60/120-session cross-sectional trend, return breadth, 5/20-session
+amount and turnover change, realized volatility/drawdown/down-day stress and small-versus-large
+capitalization relative strength. Index families, moving-average breadth, limit-event breadth,
+correlation stress and external markets remain later inputs rather than silently fabricated
+features.
 
 #### Trend
 
@@ -172,11 +187,33 @@ Regime selects a range, not a precise target:
 
 Final exposure is reduced further by portfolio drawdown, data degradation, candidate quality and correlation concentration. These bands require backtest and paper-run calibration before production use.
 
+### 3.7 P4 v1 executable contract
+
+`build_market_sector_baseline` is the trusted historical entrypoint. It accepts a
+storage-loaded `decision-input-snapshot.v1`, never caller-selected rows or symbols, and verifies
+that all four exact scoped market tables equal the snapshot replay before deriving adjusted
+returns. The result embeds the exact regime policy and hash, every raw/normalized component,
+effective weight, contribution, confidence input, warning and source lineage. Formula-family
+weights, normalizers, thresholds, hard-stress rules, hysteresis gap and confidence discounts are
+strict configuration rather than hidden constants.
+
+The 5% external-risk family is `UNAVAILABLE` in v1 and its weight is renormalized across
+available domestic components. A decision-date universe is also reused across the historical
+window; this is not survivorship-safe. Because P3 does not yet project the complete historical
+open-session calendar, an N-session label means the last N observed market dates and carries
+the actual observed date bounds plus `HISTORICAL_SESSION_CALENDAR_UNATTESTED`. These limitations
+are mandatory warnings, every result is
+therefore `DEGRADED`, and an exposure band is only a research risk envelope with no target-weight,
+order or execution authority.
+
 ## 4. Sector Rotation Engine
 
 ### 4.1 Unit of analysis
 
 Use a governed taxonomy such as Shenwan industry levels with effective-dated membership. Concept/theme boards may be added only when membership history and source rights are reliable.
+
+P4 v1 uses the exact taxonomy/version/level bound by the P3 snapshot (the default is CITIC
+level 1) and resolves half-open membership intervals separately for every market date.
 
 ### 4.2 Sector score
 
@@ -247,6 +284,23 @@ Only structured, timestamped policy/announcement/industry events count. A langua
 
 The stage classifier prevents a high trailing return from being interpreted automatically as a fresh opportunity.
 
+### 4.4 P4 v1 executable contract
+
+The implemented leaderboard uses sector excess returns over the last 20/60/120 observed market
+dates against an equal-weight
+daily benchmark, constituent breadth, amount/turnover expansion and trend quality. It exposes
+the raw evidence needed to reconstruct every normalized component and contribution. Earnings
+momentum, valuation and catalyst evidence are accepted only through future storage-attested
+feature artifacts; v1 marks all three `UNAVAILABLE`, sets their effective weights to zero and
+renormalizes the available families. Ranking is deterministic by score descending, confidence
+descending and industry code ascending.
+
+Each horizon exposes its actual first/last observed date and is not called calendar-attested.
+The leaderboard is content-addressed and bound to the exact P3 snapshot, expected-universe
+artifact, market heads and industry manifests. Because its historical benchmark is still drawn
+from the decision-date universe, it is always `DEGRADED`. Stage labels and research-eligibility
+flags are diagnostics only and cannot authorize a position, order or execution.
+
 ## 5. Stock Universe and Tradability
 
 The candidate engine starts with historical security master, then applies hard filters.
@@ -265,6 +319,11 @@ The candidate engine starts with historical security master, then applies hard f
 - no known one-price-limit condition that makes the proposed action infeasible.
 
 Every rejected symbol receives a machine-readable reason.
+
+For the current offline event slice, “unresolved corporate action” can only mean that the
+source-state history is absent, conflicting, unavailable or cancelled under its PIT contract.
+It must not be inverted into a claim that an action is executable: adjustment reconciliation,
+distribution-base/exclusion checks, tax, cash and holding effects remain separate later gates.
 
 ### 5.2 Soft penalties
 
@@ -400,65 +459,211 @@ Top 10 daily report candidates
 
 The report should expose both the rank and why other seemingly attractive stocks were excluded.
 
+### 7.3 P5 v1 executable contract
+
+The implemented v1 screen is a deterministic research-priority funnel, not a recommendation
+engine. Its supported storage-backed entrypoint derives the symbol set, dates, market tables and
+industry membership from one exact P3 snapshot and binds the result to the exact P4 market/sector
+baseline. Callers cannot replace individual rows or select a more favorable symbol subset.
+
+Hard filters and their thresholds are versioned in `configs/default.yaml`. Every expected-universe
+symbol remains present in the result and records every applicable exclusion reason. Eligible
+symbols expose 20/60/120-observed-date excess returns against both the broad equal-weight market
+and their effective industry; trend-repair, structural-low and volume diagnostics; configured and
+effective weights; component contributions; coverage and quality confidence; and all
+falling-knife triggers. At least the configured trigger count causes a veto, while partial
+falling-knife evidence caps the score. Rank order is score descending, confidence descending and
+symbol ascending; the diagnosis and daily-report pools are exact ranking prefixes. Each derived
+decision is checked against typed raw diagnostics: hard-filter counts and states, exact observed
+horizons, component metrics and formulas, optional-evidence quality, confidence inputs and
+falling-knife amounts/acceleration. The universe trade date is the exact Shanghai calendar date
+of the P3 decision timestamp, and result/candidate quality is reconstructed from visible inputs.
+
+Fundamental quality, valuation and catalyst inputs are not inferred from the mere presence of raw
+P3 rows. They remain `UNAVAILABLE` until a separate PIT feature artifact defines their metric,
+formula and provenance, and v1 renormalizes only the available mandatory families. Likewise,
+the P3 corporate-action ledger does not attest execution eligibility, and the current source
+closure does not prove upcoming-session price-limit or suspension clearance. Those facts are
+explicit warnings, never silent `CLEAR` values.
+
+The historical window still reuses the decision-date universe and counts observed market dates
+without a complete historical exchange-calendar attestation. Therefore every P5 v1 output is
+`DEGRADED`, content-addressed and explicitly unable to authorize a recommendation, target weight,
+order or execution. Promotion of a score family requires the P6 walk-forward/cost-aware evidence
+gate; deterministic implementation alone is not an alpha claim.
+
 ## 8. Forecast Engine
 
-### 8.1 Targets
+P7 Forecast V1 is a research boundary, not a policy component. Its source gate always sets
+`policy_use_authorized=false`: `SYNTHETIC_VALIDATED` means only that a closed fixture reproduced
+the mechanics, while the present P3/P5 real-input mode is `RESEARCH_ONLY_DEGRADED`. Neither
+state authorizes a recommendation, target weight, order or execution. P8 therefore remains
+rules-only and must not read Forecast V1 probabilities.
 
-For 3/5/10/20 trading-day horizons, maintain separate targets:
+### 8.1 Labels and the two clocks
 
-- `P(excess_return > threshold)`;
-- `P(excess_return < negative_threshold)`;
-- expected excess return or rank target;
-- maximum adverse excursion/downside-event target.
+Maintain separate labels for 3, 5, 10 and 20 official trading sessions:
 
-Use benchmark-relative labels to reduce broad-market contamination. Thresholds should reflect estimated costs and horizon volatility, not arbitrary “up versus down by one cent”.
+- continuous benchmark-relative compounded return for the Ridge magnitude/rank baseline;
+- `upside_target = 1[excess_return > upside_threshold(H)]`;
+- `downside_target = 1[excess_return < downside_threshold(H)]`, where the configured threshold
+  is negative.
 
-### 8.2 First model
+Both event boundaries are strict: equality is neutral/false. Thresholds are horizon-specific,
+versioned ex-ante research policy rather than the complement of each other.
 
-The primary baseline is regularized logistic regression because it is:
+The frozen `forecast-policy.v1` defaults are:
 
-- interpretable;
-- hard to overfit relative to deep models;
-- easy to calibrate and diagnose;
-- a strong benchmark for proving incremental value.
+| Horizon | Upside threshold | Downside threshold |
+|---:|---:|---:|
+| 3 sessions | `> +1.0%` | `< -1.0%` |
+| 5 sessions | `> +1.5%` | `< -1.5%` |
+| 10 sessions | `> +2.5%` | `< -2.5%` |
+| 20 sessions | `> +4.0%` | `< -4.0%` |
 
-LightGBM is the nonlinear challenger. It is promoted only when it improves out-of-sample calibration and decision value, not merely AUC.
+Returns are quantized to `1e-12`. Changing a threshold or quantum creates a new label/policy
+version; these defaults are research assumptions, not established alpha.
 
-### 8.3 Evaluation design
+Each row carries the feature clock (`decision_time` plus `as_of_date`) and a distinct label
+`available_at`, the instant when every observation required for the forward outcome was
+available. A row is not `AVAILABLE` until the latter clock; absent terminal observations, unresolved
+corporate actions or an incomplete session chain cannot be zero-filled or silently dropped.
+Forward horizons are positions in one explicit official exchange-calendar sequence, not
+natural days and not the count of non-null rows for one security.
 
-- expanding or rolling chronological training windows;
-- validation and test blocks strictly later than training;
-- purge/embargo around overlapping forward-return labels;
-- historical universe and PIT fundamentals;
-- hyperparameters chosen inside the training/validation process;
-- frozen final test periods;
-- model comparison by multiple regimes.
+The versioned Forecast V1 clock policy admits feature rows only at exactly 08:30
+Asia/Shanghai and requires `as_of_date < decision_date`; this prevents a post-open feature from
+overlapping its same-session target. Its SSE/SZSE/BSE regular-session contract requires every
+return observation's `session_close_at` to equal exactly 15:00 Asia/Shanghai on its
+`session_date`. An early claimed close cannot mature a label; any future decision time or
+non-regular close schedule needs a separately versioned clock contract before admission.
 
-### 8.4 Probability calibration
+Stock and benchmark returns are supplied as independent series over the same origin and horizon
+sessions. The current implementation default, `equal_weight_effective_universe_daily.v1`, is a
+research comparator built from the effective universe. It is not CSI data and is not an
+independently sourced index. Until complete historical effective-universe coverage is attested,
+it carries a survivorship blocker and every dependent real result remains disabled. A CSI or
+other official index can replace it only through an independent source/license, PIT, calendar,
+corporate-action and immutable replay contract; the [CSI All Share methodology](https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/20231208175438-000985_Index_Methodology_cn.pdf)
+is design evidence, not proof that such data is implemented.
 
-Use validation-only Platt scaling or isotonic regression. Report:
+### 8.2 Purged four-block walk-forward
 
-- Brier score;
-- log loss;
-- expected calibration error;
-- reliability diagram;
-- base-rate comparison;
-- precision and realized return by probability bucket.
+All symbols sharing one signal session stay in the same block. The accepted
+`expanding-purged-four-block.v1` profile is chronological
+`train → calibration_fit → calibration_select → test`:
 
-A prediction of 70% should mean approximately 70% within comparable out-of-sample buckets. Uncalibrated scores must not be shown as probabilities.
+- the initial train window is at least 960 official sessions and 2,000 eligible rows;
+- estimator parameters are versioned inputs and train-only scaling fits in the expanding train
+  block;
+- Platt and eligible isotonic candidates fit on `calibration_fit`, are compared on the strictly
+  later `calibration_select`, and the chosen method is refit on their combined rows;
+- the test block is frozen and is never used for preprocessing, model fitting or calibrator
+  choice;
+- at every boundary, remove each earlier sample whose label interval overlaps the later block;
+- embargo uses official trading sessions and is at least the label horizon; a shared plan uses
+  the maximum 20-session horizon.
 
-### 8.5 Model confidence and abstention
+The frozen defaults allocate 120 sessions and at least 400 rows to the complete calibration
+period, split 50/50 into fit and selection; test uses 60 sessions and at least 400 rows, advances
+in 60-session steps and requires at least 50 rows per class. The embargo is 20 sessions at each
+of the three boundaries. A plan that cannot satisfy these row/class/session bounds does not
+silently shrink them; it produces no eligible fold.
 
-The forecast layer may abstain when:
+`TimeSeriesSplit(gap=...)` provides only a fixed sample gap and does not understand panel-date
+groups or label intervals. P7 therefore owns a small explicit splitter and persists its full
+fold membership. See the official
+[scikit-learn TimeSeriesSplit contract](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html)
+and the purging/embargo treatment in
+[Wiley, *Advances in Financial Machine Learning*](https://uat.store.wiley.com/en-us/advances-in-financial-machine-learning-p-9781119482109).
 
-- required features are missing;
-- data quality is degraded;
-- feature distribution is far from training history;
-- models disagree materially;
-- calibration has deteriorated;
-- the security is newly listed or outside learned coverage.
+### 8.3 Models
 
-The rules-based ranking path remains available, but the report marks forecast as unavailable.
+The mandatory ladder is:
+
+1. training-fold event prevalence as a constant-probability benchmark;
+2. fold-local preprocessing plus L2 Logistic classification for each horizon/event;
+3. fold-local Ridge regression for continuous excess return and cross-sectional ranking;
+4. deterministic LightGBM as a lazy optional challenger.
+
+Ridge scores are not probabilities. The frozen linear defaults are seed `1729`, Logistic
+`C=1.0` with at most 2,000 iterations and Ridge `alpha=1.0`; missing values cause abstention,
+not imputation. LightGBM must not be imported when the optional `ml` extra
+is absent; the rules-only package and P8 must remain import-safe. When installed, set explicit
+seeds and deterministic row/column processing. V1 fixes GBDT to 31 leaves, 300 trees,
+`learning_rate=0.05`, `min_child_samples=20`, no row/feature subsampling,
+`force_col_wise=true` and one thread. Probability models must not use class weighting such as
+`is_unbalance`/`scale_pos_weight` without a separately justified probability correction because
+the [official LightGBM parameters documentation](https://lightgbm.readthedocs.io/en/latest/Parameters.html)
+warns that these settings degrade individual class-probability estimates.
+
+### 8.4 Validation-only probability calibration
+
+Platt/sigmoid is always a candidate. Isotonic is eligible only when the calibration-fit
+partition has the configured minimum rows and both classes; small samples leave Platt as the
+sole candidate. V1 splits the 120-session calibration period 50/50, requires at least 100 rows
+per subpartition, scores candidates by Brier then log loss on calibration-select and breaks an
+exact tie in favor of Platt before refitting the selected method on the combined calibration
+rows. Each horizon/event has its own calibrator. Never use
+`CalibratedClassifierCV(cv=None|integer)`, whose default folds are not chronological; supply
+explicit time-ordered folds or a prefit model plus a disjoint later calibration set. See the
+[scikit-learn calibration guide](https://scikit-learn.org/stable/modules/calibration.html) and
+[CalibratedClassifierCV API](https://scikit-learn.org/stable/modules/generated/sklearn.calibration.CalibratedClassifierCV.html).
+Raw margins or uncalibrated LightGBM scores are never displayed as probabilities.
+
+### 8.5 Required OOS evidence
+
+Report probability evidence over untouched OOS rows and cross-sectional evidence by signal
+date:
+
+- Brier score and log loss, plus skill relative to the training-fold base-rate predictor;
+- fixed-width 10-bin ECE, maximum calibration gap and a reliability table/diagram; ECE is
+  descriptive and bin-sensitive, not a standalone promotion gate;
+- daily event-probability precision@30, mean same-date event base rate and ratio lift;
+- daily cross-sectional Spearman rank IC between the independent Ridge expected-return score
+  and realized continuous excess return, reported as the mean and positive-date fraction;
+- mean long top-30 excess return after the frozen assumed 20 bp round-trip cost, ranked by the
+  Ridge expected-return score. High downside-event probability is not misread as a positive-
+  return long score.
+
+These metrics are reconstructable from explicit OOS rows, and the local research store persists
+their exact experiment bundle. The current slice does not yet compute a block-bootstrap interval
+or execute the stream through P6.
+`require_cost_aware_backtest=true` therefore adds `COST_AWARE_BACKTEST_UNAVAILABLE` and keeps
+`statistical_eligible=false`; the assumed-cost summary cannot satisfy promotion by itself. The
+frozen numerical gate additionally requires at least four folds and 1,600 OOS rows,
+at least 90% label coverage, Brier and log-loss improvement of at least `0.001`, ECE no greater
+than `0.08`, winning-fold fraction at least `0.75`, no single fold contributing more than 50%
+of improvement and non-negative assumed-cost top-30 excess return. Passing these numbers still
+cannot override source readiness or the missing P6 evidence; LightGBM additionally requires
+strictly positive Brier improvement over the linear baseline. The v1 promotion assessment fixes
+`source_eligible=false`, `operational_eligible=false`, `effective_status=DISABLED` and
+`execution_authorized=false` even after a future P6-backed statistical gate passes or a caller
+supplies the reserved `TRUSTED_REAL_OOS` label. AUC or accuracy alone is insufficient. Authoritative metric
+definitions are in the
+[scikit-learn model-evaluation guide](https://scikit-learn.org/stable/modules/model_evaluation.html),
+and rank IC uses the [SciPy Spearman definition](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html).
+
+### 8.6 Content-addressed evidence and abstention
+
+The implemented source gate, feature schema/rows/panel, session sequence, return observations,
+label rows/panel, fold plan, linear-model parameters, LightGBM model text, calibration parameters
+and promotion assessment are strict research objects identified from canonical semantic
+content. Linear and calibration objects are JSON-safe; the LightGBM artifact binds its native
+text hash and library version. The compact local store atomically publishes canonical JSON
+under the closed `experiments/models/calibration/reports/<artifact_id>/artifact.json` paths,
+supports exact-idempotent concurrent publication, and rejects changed bytes, symlinks, traversal
+and mutable `latest` paths. It is not Gold or a mutable serving/champion registry. These hashes
+establish integrity, not source acceptance, historical coverage or alpha value. No pickle/joblib
+payload is accepted; see the
+[scikit-learn persistence security/version constraints](https://scikit-learn.org/stable/model_persistence.html).
+
+The implemented source/label contracts already abstain on missing features, degraded source
+quality, an incomplete official session/label chain, survivorship-unsafe benchmark construction
+and schema/artifact mismatch. A live feature/prediction/calibration drift monitor is not yet
+implemented. When added, drift must be warning evidence rather than proof of harm and must never
+trigger automatic promotion or retraining. The report remains explicit that the rules-based
+ranking path, not P7, owns the current actionable output.
 
 ## 9. Portfolio Fit
 
@@ -473,6 +678,18 @@ A stock can be attractive in isolation and still be a poor portfolio addition.
 - correlation clusters and common-event concentration;
 - liquidity and expected position exit days;
 - portfolio drawdown and recent decision turnover.
+
+The v1 portfolio ledger is an exact-close contract: `state_as_of` is 15:00 Asia/Shanghai,
+valuation marks and the latest NAV belong to that session, and no lot may be acquired after
+the state date. Flow-adjusted NAV uses an end-of-session external-flow convention:
+
+```text
+adjusted_nav_t = adjusted_nav_(t-1) × (nav_t - external_flow_t) / nav_(t-1)
+```
+
+The first row is a zero-flow raw-NAV anchor. A complete-history attestation is still bounded by
+minimum observation/span and maximum-gap policy gates; failure invokes the most conservative
+configured exposure multiplier rather than interpreting a truncated series as zero drawdown.
 
 ### 9.2 Portfolio Fit Score
 
@@ -571,6 +788,12 @@ To reduce churn:
 - cap daily turnover;
 - record blocked/unfilled actions separately from changed opinions.
 
+Current and T+1-sellable weights retain their exact marked ratios; only strategic target
+vectors use the policy weight quantum. The plan is replayed from a sell-only intermediate
+state. Each incremental add must remain within settled-cash, single-name, issuer, sector,
+correlation-cluster, liquidity, total-exposure and weighted-risk limits, and the serialized
+result recomputes the same post-plan checks.
+
 ## 12. Evidence and Explanation Contract
 
 Each action stores:
@@ -580,14 +803,16 @@ Each action stores:
 - market regime and exposure band;
 - sector rank/stage;
 - stock score and component contributions;
-- calibrated forecast and model availability;
 - portfolio-fit score and binding constraints;
 - data-quality/freshness;
 - evidence references for announcements/news;
 - bull/base/bear scenario;
 - thesis invalidation conditions;
 - execution feasibility;
-- policy/model/data versions.
+- policy and data versions.
+
+P8 v1 deliberately stores no probability, model or calibration field. Forecast V1 remains a
+separate disabled research branch; changing any P7 artifact cannot change a P8 decision hash.
 
 Example:
 
@@ -597,7 +822,6 @@ Reason:
 - Market: SELECTIVE_RISK_ON, exposure 50–75%
 - Sector: rank 2, ADVANCING, breadth improving
 - Stock: opportunity 81/100; structural low 76/100
-- Forecast: 10D calibrated upside probability 0.61; downside 0.21
 - Portfolio: communication exposure already high; fit 42/100
 - Constraint: sector cap leaves no current risk budget
 Invalidation:
@@ -606,7 +830,88 @@ Invalidation:
 - new fundamental/event risk is confirmed.
 ```
 
+### 12.1 Historical input boundary
+
+Policy evaluation must start from one replayed `decision-input-snapshot.v1`, never from current
+dataset heads or provider calls. The input snapshot contains no score, prediction, target weight
+or action. It binds exactly eleven content-addressed P1/P2/P3 roots and, for each, the explicit
+expected-universe-aware scope, closed reader/resolver versions, shared UTC `decision_time`,
+selected-row count and selected-row content hash. The four market scopes must match each other;
+taxonomy and membership must share one taxonomy/version/level; and fundamental, corporate-action
+and announcement projections must share one symbol-history range. No range may end after the
+Shanghai decision date, and no selected source evidence may cross the system-as-of cutoff.
+
+The expected-universe artifact is deterministic derived proof and may be regenerated after the
+cutoff because its v1 format has no creation clock. Policy must never interpret that fact as
+historical file availability. The exact security-master and calendar source refs, their
+pre-cutoff manifest clocks and successful same-cutoff replay establish the universe. Snapshot
+integrity also does not imply decision readiness or source coverage: v1 preserves unsupported
+BSE warnings, effective AMBER data, explicit unavailable `market_rule` and
+`security_trading_event` modules, and `HISTORY_COVERAGE_UNATTESTED`. Any required replay mismatch
+is a hard stop before policy evaluation. A corrected input set receives a new content-addressed
+snapshot with `supersedes_snapshot_id`; prior policy decisions continue to reference the
+original immutable input snapshot.
+
+### 12.2 P9 daily-operations boundary
+
+P9 operates the policy from one immutable, already-published eleven-source P3 closure; it is
+not a live acquisition path. `daily-run` binds that closure to the full portfolio ledger,
+classifications, overlays, prior actions, focus symbols, freshness state, code version and
+configuration hash, then rebuilds P4, P5, portfolio risk and P8 through their factory APIs.
+The declared core state is checked against an age derived from the replayed daily-bar,
+daily-indicator and adjustment-factor dates plus completed sessions in the pinned official
+calendar; the request does not supply a trusted age counter.
+The resulting JSON/Markdown report and optional P8 decision are committed under one immutable
+manifest. `replay-run` makes zero network calls and must reproduce the same P3-to-P8 identities
+and exact decision/report bytes. A critical failure produces a RED report with no fabricated
+decision or action; replay must independently reproduce its failed stage, failure category and
+report bytes rather than accepting hash consistency as causal proof.
+
+P9 operational health has a narrow meaning:
+
+| Health | Policy interpretation |
+|---|---|
+| `GREEN` | reserved for a later evidence-backed operational/P7 path; unreachable in pinned-only P9 v1 |
+| `AMBER` | derived core age is within the canonical budget; P7 is not executed and remains excluded from P8 |
+| `ORANGE` | derived core age is above canonical but within fallback and the request explicitly uses `STALE_ACCEPTED` |
+| `RED` | a critical input, freshness or integrity condition failed; no portfolio decision or actions exist |
+
+These levels never grant policy or execution authority. P7 remains a status-only optional side
+branch: no P7 operation runs, `train-or-score` is `DISABLED/0` on a completed path and
+`BLOCKED/0` after an earlier terminal failure, and no model, probability or calibration object
+enters the P8 call or output. The reusable bounded-retry primitive admits
+only an explicitly categorized `UPSTREAM_TRANSIENT` failure, but the pinned offline v1 runner
+has no retryable provider operation. Request, integrity, critical-input, storage and
+configuration failures fail closed. `daily-schedule`
+only renders the eight versioned Asia/Shanghai civil-time windows from an explicit trigger
+date; it neither infers exchange sessions nor installs or mutates an operating-system
+scheduler.
+
+A new `LIVE_PAPER` run additionally requires an operating date equal to the current Shanghai
+date, a start inside the configured 08:30–08:40 policy window, and an open session for every
+covered exchange in the pinned calendar. It still does not claim live provider ingestion.
+
+The daily report's paper-review state is fixed to `UNASSESSED_P6_CLOCK_MISMATCH`. P8 evaluates
+an 08:30 premarket decision, whereas P6 v1 accepts a signal generated at or after the close for
+one next-open attempt. P9 therefore cannot relabel its decision as a P6-tested order/fill or
+manufacture a realized outcome. Completed decisions remain `RESEARCH_ONLY_DEGRADED`,
+`actionable=false` and `execution_authorized=false`; RED reports
+instead record readiness as `UNAVAILABLE` and contain no decision.
+
 ## 13. LLM and Event Policy
+
+The source layer preceding any LLM is immutable and PIT-bounded. Announcement corrections,
+supplements, replacements and cancellation notices are additional linked documents rather than
+edits; corporate-action corrections are complete atomic revisions rather than patches. Each
+corporate-action snapshot binds a closed official authority to a namespaced document identity,
+authority-matching reference, publication clock, media type, byte size and the lowercase
+SHA-256 of authoritative bytes actually retrieved; inconsistent evidence is rejected, and a
+later revision cannot reuse an earlier document identity. Exact timestamps remain exact, while
+date-only evidence is conservatively unavailable until the next Shanghai day. Typed Silver
+load and registered-domain admission replay exact manifest-pinned artifacts offline before
+this evidence may reach a later feature pipeline. A policy or LLM consumer must additionally
+enter through the exact event projections pinned by the decision-input snapshot; it may not
+re-read a newer event head.
 
 LLM is used for:
 
@@ -627,6 +932,19 @@ LLM is not used for:
 
 A structured event feature must pass timestamp, source, schema and out-of-sample validation before receiving nonzero policy weight.
 
+P10's event-evidence sidecar is **not an admitted policy feature**. It accepts
+external or explicitly requested DeepSeek structured claims only after exact source-hash,
+entity, quote-span and knowledge-clock checks, retains the model/prompt trace, and emits research-only
+Parquet rows/cards. Quote fidelity does not establish the truth of polarity, event type or model
+confidence. All event artifacts fix `policy_use_authorized=false`; P8's rules-only input contract
+is unchanged. Missing, unsupported, future or stale evidence must never become a fabricated
+neutral sentiment or a reason to increase exposure. PDF-derived quotes additionally bind a
+pinned parser, original/derived hashes and page spans. DeepSeek transport receipts prove local
+request/response consistency, not provider-signed provenance or interpretation accuracy.
+Licensed live-source acceptance, semantic/lifecycle evaluation and leakage-controlled
+out-of-sample incremental value remain open acceptance gates. The read-only API/UI preserves
+these restrictions and never computes new policy outputs.
+
 ## 14. A-share Reality in Backtests and Decisions
 
 The engine must explicitly model:
@@ -643,6 +961,75 @@ The engine must explicitly model:
 - signal time versus executable next-session price.
 
 Any result that assumes frictionless close-to-close trading is research-only and cannot validate the action policy.
+
+The implemented P3 event contracts do not yet satisfy the corporate-action accounting item
+above. They neither reconcile adjustment factors nor calculate execution eligibility, tax,
+cash-ledger entries, adjusted cost or inventory changes. P6 must add and independently validate
+that state transition before a corporate-action-sensitive backtest can be promoted.
+
+### 14.1 P6 v1 executable research contract
+
+The implemented P6 v1 boundary is a deterministic offline mechanics engine, not a promotion of
+the current P3/P5 data closure. Its sole event simulator accepts strict, immutable records and
+uses the following fixed sequence: a signal generated no earlier than the exchange close is
+attempted once at that security's explicitly linked next open session; sells run before buys;
+T+1 lots, suspension evidence, the raw effective security classification, market-rule history,
+security-event history, unadjusted bar, PIT fee schedule, exact-prior-open capacity evidence and
+dedicated opening-call-auction evidence are then evaluated before any state mutation. That
+evidence declares its source reference/content digest, observation window, executable price
+envelope and side-specific buy/sell share availability; the window must lie wholly within the
+30 minutes before the official open. A DAY intent never rolls to a later session. Every native
+evidence clock is bounded by the request's explicit replay cutoff, and every supplied open
+session must have closed by that cutoff; post-cutoff data versions are invalid inputs even when
+their economic event date is historical. The request also binds source reference and content
+digest for the entire signal batch, including an empty research batch.
+
+Fee statutes and broker commission are effective-dated source/policy records rather than
+constants in execution code. Capacity is floored to the security's effective lot size from a
+lagged median amount, and slippage is a capped function of lagged volatility and participation;
+buy prices round up and sell prices down to the matched rule tick. Actual execution-price
+notional—not only benchmark-open notional—must remain within the participation limit. A positive
+fill also requires side-specific opening share availability and must lie inside its independent
+opening price envelope; the daily high/low alone never authenticates an opening fill. A modeled
+price outside the opening envelope or legal price band is rejected, not clipped. Absence of a suspension or
+corporate-action row means clear only when the corresponding negative coverage is explicitly
+complete. One-price adverse limits and adverse-limit opens without queue evidence are no-fill
+events. Full-day suspended or zero-volume holdings carry one explicit prior raw mark and are
+labelled stale. A held symbol whose next raw `pre_close` differs from that prior raw mark fails
+closed because v1 has no authorized corporate-action ledger that could explain and book the
+apparent ex-rights discontinuity.
+Each completed fill produces one cash-quantum-aligned settlement delta; that same delta changes
+cash and becomes the buy lot's book cost or the sell proceeds used by portfolio accounting.
+All simulation, execution and validation arithmetic runs under one fixed Decimal context;
+canonical decimal hashing derives directly from coefficient/exponent tuples and is independent
+of the caller thread's active precision. Request coefficients and share counts have explicit
+bounds. The effective rule's minimum price remains mandatory even when an accepted security
+event removes the ordinary daily percentage band; a model price below that floor cannot fill.
+
+Results expose order-level reasons, requested/eligible/filled shares, fee components, slippage,
+participation and capacity plus daily cash, positions, NAV, gross turnover, total cost,
+share-weighted and order-level fill ratios and drawdown. They are content-addressed, bind a
+canonical hash of the complete input request plus its replay cutoff, preserve that cutoff as the
+knowledge boundary, and bind final portfolio `state_as_of` to the exact official close of the
+last replayed session. Valuation provenance may be published after the economic close but must
+be available by the replay cutoff. Results defensively recompute accounting identities and fix
+`execution_authorized=false`. The
+Arrow-shaped research adapter performs schema validation and order translation only, then calls
+the same simulator; it cannot create an alternate frictionless fill path.
+
+Canonical request, signal-source, evidence and result hashes are deterministic content-integrity
+identities, not signatures and not independent proof that a declared source was accepted. A
+self-consistent rehash cannot promote input; real use must verify source artifacts against
+externally pinned accepted manifests and source-specific admission rules.
+
+Only a closed synthetic fixture may report `SYNTHETIC_VALIDATED`. Real-data modes are forced to
+`RESEARCH_ONLY_DEGRADED` in v1 because `decision-input-snapshot.v1` is a single cutoff, fixes
+historical coverage as unattested, and does not bind market-rule or security-event roots.
+Moreover, `corporate_action_pit.v1` has no tax/cash/inventory/cost authority. Unresolved actions
+block orders, and one affecting a held position stops NAV calculation. Real historical
+promotion requires a separate longitudinal backtest-input artifact, accepted official rule and
+event history, independently reconciled corporate-action accounting, externally verified source
+manifests and replayable Gold output.
 
 ## 15. Strategy Evidence Hierarchy
 
@@ -669,6 +1056,22 @@ Daily/weekly monitoring includes:
 - portfolio volatility, drawdown and concentration;
 - decision versus realized maximum adverse/favorable excursion;
 - data-quality degradation frequency.
+
+P9 now supplies an immutable daily run/stage/decision journal for future monitoring, but it
+does not populate realized-outcome evidence and its engineering tests are not longitudinal
+operating evidence. The Week 11 gate still requires five consecutive trading-day dry runs
+without manual code edits, and the MVP promotion gate below still requires 20+ consecutive
+paper runs. Neither sequence is claimed by the implementation itself. P6 outcome comparison
+remains unassessed until its clock and source evidence can be bound independently.
+
+The planned P7 monitor will compare a recent unlabeled window with its frozen training reference
+and a later mature-label window with frozen OOS behavior; this live monitor is not part of the
+current slice. Schema/source/PIT/artifact mismatches and critical missing/stale features must
+disable a future forecast immediately. Distribution tests require both multiplicity control and
+an effect-size threshold; a detected shift is recorded but does not itself prove harmful model
+drift. Performance/calibration failures must persist across versioned windows before model
+invalidation, and no monitor may auto-promote or auto-retrain. Every current real-input forecast
+is already disabled independently of these future alerts.
 
 ## 17. Versioning
 
@@ -697,7 +1100,16 @@ The deterministic decision policy may be called MVP-ready when:
 - data degradation suppresses actions correctly;
 - the owner accepts the risk limits and understands that probabilities are uncertain.
 
-The ML forecast remains optional until it beats the regularized baseline and is calibrated out of sample.
+P8 remains rules-only for the current release. Forecast V1 cannot be promoted from fixture
+tests: synthetic evidence validates mechanics but has no trading authority, while all present
+real-input/model artifacts remain disabled because their historical-universe, independent
+benchmark and source-acceptance prerequisites are open. A later policy version may consume a
+forecast only after per-horizon OOS probability, calibration, rank/precision and P6 cost gates
+all pass and the owner explicitly approves the separately versioned integration.
+
+P9's immutable runner, replay, degradation and journal contracts complete the engineering
+stage only. They do not satisfy the five-day rollout check, the 20-day promotion criterion or
+any live-provider, P6-review, order or execution requirement.
 
 ## 19. Research Foundations
 
@@ -707,7 +1119,11 @@ The design draws on, but does not blindly copy:
 - time-series momentum: Moskowitz, Ooi & Pedersen (2012), DOI `10.1016/j.jfineco.2011.11.003`;
 - short-horizon reversal/liquidity pressure: Lehmann (1990), DOI `10.2307/2937816`;
 - volatility-managed exposure: Moreira & Muir (2017), DOI `10.1111/jofi.12513`;
-- probability calibration: Niculescu-Mizil & Caruana (2005), DOI `10.1145/1102351.1102430`;
+- probability calibration: [Niculescu-Mizil & Caruana (2005)](https://icml.cc/Conferences/2005/proceedings/papers/079_GoodProbabilities_NiculescuMizilCaruana.pdf), DOI `10.1145/1102351.1102430`;
+- chronological financial-ML evaluation and regularized/nonlinear model comparison:
+  [Gu, Kelly & Xiu (2020)](https://academic.oup.com/rfs/article/33/5/2223/5758276);
+- A-share-specific nonlinear prediction, liquidity and transaction-cost evidence:
+  [Gu, Zhang & Zhou, *Machine Learning in the Chinese Stock Market*](https://www.sciencedirect.com/science/article/pii/S0304405X21003743);
 - A-share anomaly evidence, which indicates value/risk/reversal evidence can differ from mature-market momentum/quality results: Jansen, Swinkels & Zhou (2021), DOI `10.1016/j.pacfin.2021.101607`;
 - China price-limit and T+1 literature, which supports modeling market microstructure rather than assuming frictionless fills.
 

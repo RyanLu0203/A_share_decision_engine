@@ -41,8 +41,8 @@ universe:
   exclude_delisted_before_decision_day: true
   exclude_listing_age_days_below: 120
   exclude_st_for_candidate_ranking: true
-  minimum_median_turnover_cny_20d: 30000000
-  minimum_trading_days_60d: 45
+  minimum_median_amount_cny_20_observations: 30000000
+  minimum_bar_observations_in_60_market_dates: 45
 
 feature_policy:
   winsorize_quantiles: [0.01, 0.99]
@@ -51,7 +51,21 @@ feature_policy:
   missing_value_policy: unavailable_not_zero
 
 market_regime:
-  version: regime_v0
+  version: regime_baseline.v1
+  windows:
+    trend_short_sessions: 20
+    trend_medium_sessions: 60
+    trend_long_sessions: 120
+    liquidity_short_sessions: 5
+    liquidity_baseline_sessions: 20
+    minimum_history_sessions: 20
+  minimums:
+    cross_section_size: 3
+    style_cohort_size: 1
+    minimum_latest_return_coverage: 0.60
+    minimum_indicator_coverage: 0.60
+    minimum_horizon_symbol_coverage: 0.60
+    minimum_historical_daily_coverage: 0.60
   weights:
     trend: 0.25
     breadth: 0.25
@@ -59,15 +73,66 @@ market_regime:
     volatility_stress: 0.20
     style_relative_strength: 0.10
     external_risk: 0.05
+  formula:
+    version: market-regime-formula.v1
+    trend_weights:
+      short: 0.20
+      medium: 0.30
+      long: 0.50
+    breadth_weights:
+      latest: 0.50
+      trailing: 0.50
+    liquidity_weights:
+      amount: 0.50
+      turnover: 0.50
+    stress_weights:
+      volatility: 0.50
+      drawdown: 0.35
+      down_fraction: 0.15
+  normalization:
+    trend_return_scale: 0.08
+    liquidity_change_scale: 0.30
+    style_spread_scale: 0.10
+    normal_annualized_volatility: 0.25
+    normal_drawdown: 0.10
+    normal_down_fraction: 0.50
+  thresholds:
+    risk_on_min: 0.45
+    selective_risk_on_min: 0.15
+    neutral_min: -0.20
+    risk_off_min: -0.50
+    style_agreement_for_broad_risk_on: 0.20
+  hysteresis:
+    margin: 0.05
+    stress_exit_score: -0.25
+    maximum_prior_gap_days: 7
+  stress:
+    hard_annualized_volatility: 0.60
+    hard_drawdown: -0.20
+    hard_down_fraction: 0.85
+  confidence:
+    coverage_weight: 0.40
+    agreement_weight: 0.35
+    boundary_distance_weight: 0.25
+    boundary_full_distance: 0.25
+    transition_penalty: 0.10
+    quality_amber_multiplier: 0.80
   exposure_bands:
     RISK_ON: [0.70, 0.90]
     SELECTIVE_RISK_ON: [0.50, 0.75]
     NEUTRAL: [0.30, 0.55]
     RISK_OFF: [0.10, 0.35]
     STRESS: [0.00, 0.15]
+  numeric_quantum: 0.000000000001
 
 sector_rotation:
-  version: sector_score_v0
+  version: sector_baseline.v1
+  taxonomy: citic
+  taxonomy_version: "2024"
+  industry_level: 1
+  horizons:
+    sessions: [20, 60, 120]
+    weights: [0.20, 0.30, 0.50]
   weights:
     relative_strength: 0.30
     breadth: 0.20
@@ -76,9 +141,31 @@ sector_rotation:
     earnings_momentum: 0.10
     valuation: 0.05
     catalyst_evidence: 0.05
+  minimums:
+    sector_constituents: 3
+    sector_coverage: 0.60
+    daily_benchmark_coverage: 0.60
+    maximum_stale_calendar_days: 7
+  stage_thresholds:
+    overextension_return_floor: 0.25
+    overextension_volatility_ratio_floor: 1.50
+    emerging_short_rs_floor: 0.02
+    emerging_acceleration_floor: 0.02
+    advancing_score_floor: 0.25
+    advancing_breadth_floor: 0.60
+    weakening_acceleration_ceiling: -0.02
+    weakening_breadth_ceiling: 0.45
+    declining_score_ceiling: -0.25
+    declining_long_rs_ceiling: -0.05
+  quality_amber_confidence_multiplier: 0.80
+  numeric_quantum: 0.000000000001
 
 stock_discovery:
-  version: stock_score_v0
+  version: stock_discovery.v1
+  formula_version: stock-opportunity-score.v1
+  horizons:
+    sessions: [20, 60, 120]
+    weights: [0.20, 0.30, 0.50]
   weights:
     relative_strength: 0.22
     trend_and_structure: 0.22
@@ -87,17 +174,105 @@ stock_discovery:
     fundamental_quality: 0.14
     valuation: 0.06
     catalyst_evidence: 0.06
+  hard_filters:
+    allowed_boards: [MAIN, SME, STAR, CHINEXT, BSE]
+    minimum_history_sessions: 120
+    liquidity_window_sessions: 20
+    require_industry_membership: true
+    exclude_latest_observed_suspension: true
+    require_corporate_action_clearance: false
+    require_price_limit_clearance: false
+    minimum_latest_data_coverage: 0.60
+  normalization:
+    relative_strength_scale: 0.20
+    trend_slope_scale: 0.05
+    volume_expansion_scale: 1.00
+    structural_low_location_target: 0.25
+    structural_low_location_width: 0.25
+    volatility_ratio_scale: 2.00
+  formula:
+    relative_strength:
+      market_weight: 0.60
+      sector_weight: 0.40
+    trend:
+      short_slope_weight: 0.30
+      medium_slope_weight: 0.30
+      reclaim_weight: 0.20
+      higher_low_weight: 0.20
+    volume:
+      up_down_weight: 0.50
+      turnover_weight: 0.50
+    structural_low:
+      location_weight: 0.40
+      base_weight: 0.30
+      stabilization_weight: 0.30
+  falling_knife:
+    long_return_ceiling: -0.20
+    acceleration_ceiling: -0.05
+    down_volume_ratio_floor: 1.30
+    sector_declining_stock_rs_ceiling: 0.00
+    veto_trigger_count: 2
+    score_cap: 0.25
+  confidence:
+    coverage_weight: 0.40
+    component_availability_weight: 0.30
+    quality_weight: 0.30
+    quality_amber_multiplier: 0.80
   top_k_for_deep_diagnosis: 30
   top_k_for_daily_report: 10
+  numeric_quantum: 0.000000000001
+
+backtest:
+  policy_version: a-share-backtest-policy.v1
+  cash_quantum_cny: 0.01
+  slippage_capacity:
+    capacity_lookback_sessions: 20
+    maximum_participation_rate: 0.05
+    base_slippage_rate: 0.0005
+    volatility_coefficient: 0.005
+    participation_coefficient: 0.01
+    maximum_slippage_rate: 0.02
 
 portfolio_policy:
-  version: portfolio_policy_v0
+  version: portfolio-policy.v1
+  action_policy_version: action-policy.v1
+  formula_version: constrained-inverse-risk.v1
   max_single_stock_weight: 0.15
+  max_issuer_weight: 0.15
   max_sector_weight: 0.35
   max_correlated_cluster_weight: 0.45
   max_daily_turnover: 0.20
   minimum_cash_buffer: 0.10
   target_annualized_volatility: 0.18
+  risk_lookback_sessions: 60
+  minimum_risk_observations: 40
+  annualization_sessions: 252
+  volatility_floor: 0.10
+  correlation_threshold: 0.70
+  minimum_correlation_overlap: 40
+  maximum_adv_participation_rate: 0.05
+  maximum_exit_days: 5
+  minimum_position_weight: 0.005
+  new_position_multiplier: 0.75
+  minimum_candidate_score: 0.50
+  minimum_candidate_confidence: 0.50
+  quality_amber_multiplier: 0.80
+  conviction_multiplier_floor: 0.50
+  conviction_multiplier_ceiling: 1.50
+  sector_score_floor_multiplier: 0.50
+  target_envelope_half_width: 0.005
+  entry_trade_threshold: 0.010
+  exit_trade_threshold: 0.005
+  action_retention_band: 0.0025
+  maximum_prior_action_age_days: 7
+  maximum_portfolio_age_days: 7
+  maximum_risk_evidence_age_days: 7
+  minimum_nav_history_observations: 60
+  minimum_nav_history_span_days: 90
+  maximum_nav_history_gap_days: 14
+  incomplete_nav_history_exposure_multiplier: 0.35
+  risk_metric_quantum: 0.000000000001
+  weight_quantum: 0.00000001
   drawdown_de_risk_levels:
     - threshold: -0.08
       exposure_multiplier: 0.80
@@ -107,12 +282,126 @@ portfolio_policy:
       exposure_multiplier: 0.35
 
 forecast:
+  policy_version: forecast-policy.v1
+  feature_set_version: forecast-p5-core-feature-set.v1
+  label_version: forecast-excess-return-labels.v1
+  feature_decision_time_local: "08:30"
+  regular_session_close_time_local: "15:00"
   horizons_trading_days: [3, 5, 10, 20]
-  benchmark: CSI_ALL_SHARE
+  benchmark: equal_weight_effective_universe_daily.v1
   primary_baseline: regularized_logistic_regression
+  regression_baseline: ridge_regression
   challenger: lightgbm
-  calibration: isotonic_or_platt_selected_out_of_sample
-  minimum_train_years: 4
+  labels:
+    upside_excess_return_thresholds: [0.010, 0.015, 0.025, 0.040]
+    downside_excess_return_thresholds: [-0.010, -0.015, -0.025, -0.040]
+    return_quantum: 0.000000000001
+  walk_forward:
+    minimum_train_sessions: 960
+    calibration_sessions: 120
+    test_sessions: 60
+    step_sessions: 60
+    embargo_sessions: 20
+    minimum_train_rows: 2000
+    minimum_calibration_rows: 400
+    minimum_test_rows: 400
+    minimum_class_rows: 50
+  models:
+    seed: 1729
+    standardization: train_only_standard_scaler
+    missing_value_policy: abstain_not_impute
+    logistic_c: 1.0
+    logistic_max_iterations: 2000
+    ridge_alpha: 1.0
+    lightgbm:
+      enabled: true
+      boosting_type: gbdt
+      num_leaves: 31
+      max_depth: -1
+      learning_rate: 0.05
+      n_estimators: 300
+      min_child_samples: 20
+      min_split_gain: 0.0
+      feature_fraction: 1.0
+      bagging_fraction: 1.0
+      bagging_freq: 0
+      lambda_l1: 0.0
+      lambda_l2: 1.0
+      deterministic: true
+      force_col_wise: true
+      num_threads: 1
+      seed_policy: all_lightgbm_seeds_equal_model_seed
+  calibration:
+    method_selection: validation_only_platt_or_isotonic
+    fit_fraction: 0.50
+    minimum_samples_per_partition: 100
+    reliability_bins: 10
+    log_loss_epsilon: 0.000000000001
+    tie_breaker: platt
+  promotion:
+    minimum_folds: 4
+    minimum_oos_rows: 1600
+    minimum_label_coverage: 0.90
+    minimum_brier_improvement: 0.001
+    minimum_log_loss_improvement: 0.001
+    maximum_expected_calibration_error: 0.08
+    minimum_winning_fold_fraction: 0.75
+    maximum_single_fold_improvement_share: 0.50
+    precision_at_k: 30
+    assumed_round_trip_cost_rate: 0.002
+    minimum_top_k_cost_adjusted_excess_return: 0.0
+    require_cost_aware_backtest: true
+
+operations:
+  policy_version: daily-operations.v1
+  timezone: Asia/Shanghai
+  stage_windows:
+    - stage: eod-ingest
+      start_local: "15:30"
+      end_local: "17:30"
+      crosses_midnight: false
+    - stage: normalize-and-validate
+      start_local: "18:00"
+      end_local: "20:00"
+      crosses_midnight: false
+    - stage: build-features
+      start_local: "20:00"
+      end_local: "23:00"
+      crosses_midnight: false
+    - stage: train-or-score
+      start_local: "23:00"
+      end_local: "02:00"
+      crosses_midnight: true
+    - stage: premarket-context-and-ledger
+      start_local: "06:00"
+      end_local: "08:25"
+      crosses_midnight: false
+    - stage: portfolio-and-policy
+      start_local: "08:30"
+      end_local: "08:40"
+      crosses_midnight: false
+    - stage: publish-report
+      start_local: "08:40"
+      end_local: "09:00"
+      crosses_midnight: false
+    # Close-time checkpoint only; P6 outcome evidence remains explicitly unassessed
+    # until its independent clock and replay gates pass.
+    - stage: decision-review
+      start_local: "15:00"
+      end_local: "15:30"
+      crosses_midnight: false
+  retry:
+    maximum_attempts: 3
+    initial_backoff_seconds: 1.0
+    maximum_backoff_seconds: 30.0
+    backoff_multiplier: 2.0
+  staleness:
+    maximum_canonical_data_age_sessions: 1
+    maximum_fallback_data_age_sessions: 2
+    maximum_ledger_age_minutes: 15
+  lease:
+    timeout_seconds: 1800
+    heartbeat_seconds: 60
 
 reporting:
   formats: [json, markdown]

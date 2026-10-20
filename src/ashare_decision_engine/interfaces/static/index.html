@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A 股研究台 · 决策快照</title><link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/app.js" defer></script></head>
+<body>
+<aside><div class="brand">A / SHARE<span>本地研究台</span></div>
+<nav aria-label="研究页面">
+<button data-page="market" aria-current="page">01　市场</button>
+<button data-page="sector">02　板块</button>
+<button data-page="candidates">03　候选</button>
+<button data-page="portfolio">04　组合</button>
+<button data-page="history">05　历史</button>
+</nav><p class="aside-note">只读快照<br>不连接券商，不下单</p></aside>
+<main>
+<header><div><p class="eyebrow">DAILY RESEARCH / 每日研究</p><h1 id="page-title">市场</h1></div>
+<button id="refresh" class="outline">刷新记录</button></header>
+<div class="caution">研究模式 · 结果不构成投资建议或交易授权。运行正常不代表数据与模型已获准实盘使用。</div>
+<section class="panel runtime" aria-labelledby="runtime-title">
+<div class="runtime-heading"><h2 id="runtime-title">本机运行状态</h2><button id="runtime-refresh" class="outline">检查运行状态</button></div>
+<p id="runtime-status" role="status" aria-live="polite">正在检查运行条件…</p>
+<p id="runtime-time" class="meta">尚无本次检查结果</p>
+<div id="runtime-checks"></div>
+<p class="meta">检查范围：本机目录与数据库。数据覆盖、模型和投资策略验收仍未评估。</p>
+</section>
+<section class="toolbar"><label for="snapshot">决策快照</label><select id="snapshot"><option value="">尚无快照</option></select>
+<a id="download" hidden>下载原始报告</a></section>
+<p id="status" role="status" aria-live="polite">正在读取本地记录…</p>
+<section id="content" aria-labelledby="page-title"></section>
+<footer id="lineage">仅展示已保存结果；不在网页中重新计算决策。</footer>
+</main></body></html>
