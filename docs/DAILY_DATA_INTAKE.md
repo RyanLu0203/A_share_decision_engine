@@ -29,6 +29,29 @@ complete event population. A diagnostic never grants source acceptance or a
 universe attestation, publishes a P3/P9 result, or changes a head, SQL state,
 portfolio or watermark. `intake prepare` still requires the full existing closure.
 
+## Source-observed security-master history
+
+`security_master.observed-history.v1` is a separate, opt-in Silver schema. Each
+typed observation carries its canonical master record, actual wrapper PIT clocks,
+a whole-history source-profile hash and an explicit `observed_through` date.
+The underlying records must still pass the unchanged full legal-lifetime history
+validator. An observation bound never excuses a listing/name/status gap or a
+finite last interval for a still-listed security.
+
+`publish_observed_master_history` and `load_observed_master_history` preserve the
+immutable analytical records and validate outer/nested provider, ingestion-run
+and artifact clocks. `load_security_master_for_decision`, expected-universe
+construction and P3 replay additionally enforce the decision date against the
+source bound and actual availability. Republish time cannot refresh an old
+observation. The legacy master reader rejects the new schema; its caller cannot
+silently strip the bound. P3 binds explicit observed-history v2 reader/resolver
+versions, while original v1 source hashes and behavior remain unchanged.
+
+This contract establishes shape, provenance declarations and temporal eligibility,
+not the truth/completeness of a source-profile claim. Actual source qualification,
+independent market-population proof and all eleven P3 roots remain mandatory.
+Publishing this data never registers a daily decision or advances a watermark.
+
 ## Observed public unadjusted quotes
 
 ```bash

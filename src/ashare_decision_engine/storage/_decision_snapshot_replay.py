@@ -58,6 +58,11 @@ from ashare_decision_engine.data.industry_taxonomy import (
     IndustryTaxonomyNode,
     industry_taxonomy_at,
 )
+from ashare_decision_engine.data.observed_security_master import (
+    OBSERVED_SECURITY_MASTER_SCHEMA,
+    ObservedSecurityMasterRecord,
+    observed_master_records_at,
+)
 from ashare_decision_engine.data.qualified_cash_actions import (
     QualifiedCashActionRecord,
     qualified_cash_actions_at,
@@ -117,6 +122,10 @@ from ashare_decision_engine.storage.market import (
     MarketDatasetSpec,
     canonical_market_table_content_hash,
 )
+from ashare_decision_engine.storage.observed_security_master import (
+    OBSERVED_SECURITY_MASTER_SPEC,
+    load_observed_master_history,
+)
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
 from ashare_decision_engine.storage.qualified_cash_actions import (
     QUALIFIED_CASH_ACTION_HISTORY_SPEC,
@@ -168,6 +177,8 @@ _SILVER_SPECS: Final[dict[DatasetName, ReferenceDatasetSpec]] = {
 
 def _silver_spec(dataset: DatasetName, schema_version: str) -> ReferenceDatasetSpec:
     spec = _SILVER_SPECS[dataset]
+    if dataset is DatasetName.SECURITY_MASTER and schema_version == OBSERVED_SECURITY_MASTER_SCHEMA:
+        return OBSERVED_SECURITY_MASTER_SPEC
     if dataset is DatasetName.CORPORATE_ACTION and schema_version == QUALIFIED_CASH_ACTION_HISTORY_SPEC.schema_version:
         return QUALIFIED_CASH_ACTION_HISTORY_SPEC
     return spec
@@ -551,7 +562,8 @@ def _load_typed_silver_records(
         if dataset is DatasetName.SECURITY_MASTER:
             values = cast(
                 tuple[BaseModel, ...],
-                load_security_master_history(
+                (load_observed_master_history if schema_version == OBSERVED_SECURITY_MASTER_SCHEMA
+                 else load_security_master_history)(
                     manifest_path,
                     expected_manifest_sha256=manifest_sha256,
                 ),
@@ -782,10 +794,12 @@ def _domain_projections(
     decision_time: datetime,
     profile: DecisionProjectionProfile,
 ) -> dict[DatasetName, ReplayedProjection]:
-    security_records = cast(
-        tuple[SecurityMasterRecord, ...],
-        silver_inputs[DatasetName.SECURITY_MASTER].records,
-    )
+    security_input = silver_inputs[DatasetName.SECURITY_MASTER]
+    if security_input.manifest.schema_version == OBSERVED_SECURITY_MASTER_SCHEMA:
+        security_records = observed_master_records_at(
+            cast(tuple[ObservedSecurityMasterRecord, ...], security_input.records), decision_time=decision_time)
+    else:
+        security_records = cast(tuple[SecurityMasterRecord, ...], security_input.records)
     calendar_records = cast(
         tuple[TradingSessionRecord, ...],
         silver_inputs[DatasetName.TRADING_CALENDAR].records,

@@ -19,8 +19,10 @@ from ashare_decision_engine.data.trading_calendar import (
     open_exchanges_at,
 )
 from ashare_decision_engine.storage.manifest import load_manifest
+from ashare_decision_engine.storage.observed_security_master import (
+    load_security_master_for_decision,
+)
 from ashare_decision_engine.storage.reference import (
-    load_security_master_history,
     load_trading_calendar,
 )
 
@@ -81,9 +83,10 @@ def load_expected_universe_snapshot(
     if calendar_manifest.manifest.dataset is not DatasetName.TRADING_CALENDAR:
         raise ValueError("calendar manifest has the wrong dataset")
 
-    security_records = load_security_master_history(
+    security_records = load_security_master_for_decision(
         security_master_manifest_path,
         expected_manifest_sha256=security_manifest.sha256,
+        decision_time=decision_time,
     )
     calendar_records = load_trading_calendar(
         calendar_manifest_path,

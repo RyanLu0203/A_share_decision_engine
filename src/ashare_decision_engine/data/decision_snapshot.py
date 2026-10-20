@@ -177,8 +177,13 @@ P3_DATASET_RESOLVER_VERSIONS: Final[Mapping[DatasetName, str]] = MappingProxyTyp
 
 
 def p3_dataset_versions(dataset: DatasetName, schema_version: str) -> tuple[str, str]:
-    """Select the explicitly admitted cash epoch without changing v1 hashes."""
+    """Select explicitly registered source epochs without changing v1 hashes."""
+    from ashare_decision_engine.data.observed_security_master import OBSERVED_SECURITY_MASTER_SCHEMA
     from ashare_decision_engine.data.qualified_cash_actions import QUALIFIED_CASH_SCHEMA_VERSION
+
+    if dataset is DatasetName.SECURITY_MASTER and schema_version == OBSERVED_SECURITY_MASTER_SCHEMA:
+        return ("decision-snapshot.security_master.observed-history.reader.v2",
+                "decision-snapshot.security_master.observed-history.resolver.v2")
 
     if dataset is DatasetName.CORPORATE_ACTION and schema_version == QUALIFIED_CASH_SCHEMA_VERSION:
         return ("decision-snapshot.corporate_action.qualified-cash.reader.v2",
