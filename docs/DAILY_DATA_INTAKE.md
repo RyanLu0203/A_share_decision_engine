@@ -6,6 +6,29 @@ dataset. Only all eleven datasets plus the manifest-attested expected universe c
 call the existing P3 snapshot factory. Partial input is never a P3 snapshot or a
 successful P9 run.
 
+## Per-symbol coverage before P3 closure
+
+```bash
+uv run --no-sync ashare-decision intake inspect-scope --request LOCAL_PREPARATION_REQUEST.json \
+  --symbol 000001.SZ --symbol 001356.SZ
+```
+
+This read-only diagnostic uses the same explicit preparation-request pins, cutoff
+and market range. It can replay a partial source set without inventing a missing
+security master or expected universe. All eleven source slots appear in the
+content-addressed JSON and Markdown report under `reports/daily-scope-audit`.
+Per-symbol rows and exact missing market dates expose gaps hidden by dataset-wide
+counts. Market counts use verified current logical heads with PIT filtering,
+not a union of historical partitions. Domain counts are PIT-eligible history,
+not resolved current values or accepted financial metric coverage.
+
+Known official open dates form an unadjusted diagnostic baseline. Missing natural
+calendar dates are separate; no listing or suspension qualification is inferred.
+Zero sparse-event rows do not prove no events, and nonzero rows do not prove a
+complete event population. A diagnostic never grants source acceptance or a
+universe attestation, publishes a P3/P9 result, or changes a head, SQL state,
+portfolio or watermark. `intake prepare` still requires the full existing closure.
+
 ## Observed public unadjusted quotes
 
 ```bash

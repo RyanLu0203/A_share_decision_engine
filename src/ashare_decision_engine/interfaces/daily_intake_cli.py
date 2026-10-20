@@ -89,6 +89,49 @@ def prepare(request: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
         raise typer.Exit(2)
 
 
+@app.command("inspect-scope")
+def inspect_scope(
+    request: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    symbol: Annotated[list[str], typer.Option(help="Explicit canonical symbol; repeat for each study sample.")],
+    root: Path | None = None,
+) -> None:
+    """Replay partial source pins and publish a per-symbol diagnostic, never a P3/P9 result."""
+    from ashare_decision_engine.reporting.daily_scope import render_daily_scope_audit
+    from ashare_decision_engine.storage._decision_snapshot_io import (
+        canonical_json_bytes,
+        publish_immutable_bytes,
+        read_regular_file_without_symlinks,
+    )
+    from ashare_decision_engine.storage.daily_scope import inspect_daily_scope
+    from ashare_decision_engine.storage.decision_snapshot import (
+        DecisionProjectionProfile,
+        DecisionSnapshotSource,
+    )
+    from ashare_decision_engine.storage.manifest import sha256_bytes
+
+    try:
+        _, layout = _context(root)
+        _, raw = read_regular_file_without_symlinks(request)
+        if len(raw) > 131_072:
+            raise ValueError("preparation request exceeds limit")
+        value = PreparationRequest.model_validate_json(raw)
+        audit = inspect_daily_scope(layout=layout,
+            sources=tuple(DecisionSnapshotSource(pin.dataset, pin.reference) for pin in value.sources),
+            profile=DecisionProjectionProfile(**value.profile.model_dump()), decision_time=value.decision_time,
+            symbols=tuple(symbol), code_version=value.code_version)
+        payload = canonical_json_bytes(audit.model_dump(mode="json"))
+        digest = sha256_bytes(payload)
+        directory = layout.reports / "daily-scope-audit" / f"sha256={digest}"
+        publish_immutable_bytes(root=layout.root, target=directory/"report.json", payload=payload)
+        publish_immutable_bytes(root=layout.root, target=directory/"report.md",
+            payload=render_daily_scope_audit(audit).encode("utf-8"))
+    except (OSError, TypeError, ValueError):
+        typer.echo("Scope audit failed: check exact pins, scope and PIT clocks. No acceptance was granted.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps({"status": audit.status, "sha256": digest,
+        "report_path": str(directory/"report.md")}, sort_keys=True))
+
+
 @app.command("init-virtual-account")
 def init_virtual_account(root: Path | None = None) -> None:
     """Create the explicitly selected 100,000 CNY virtual empty account."""
