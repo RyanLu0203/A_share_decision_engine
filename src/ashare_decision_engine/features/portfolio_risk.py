@@ -41,7 +41,7 @@ from pydantic import (
 from ashare_decision_engine.data.contracts import DatasetName
 from ashare_decision_engine.data.quality import QualityStatus
 from ashare_decision_engine.features.adjusted_returns import (
-    ADJUSTED_DAILY_RETURN_POLICY_VERSION,
+    SUPPORTED_ADJUSTED_RETURN_POLICIES,
     AdjustedDailyReturnBatch,
     AdjustedDailyReturnError,
     AdjustedReturnStatus,
@@ -293,7 +293,7 @@ class PortfolioRiskResult(_StrictFrozenModel):
     def validate_result(self) -> Self:
         if self.policy_sha256 != self.policy.policy_sha256:
             raise ValueError("policy_sha256 does not match the embedded policy")
-        if self.input_policy_version != ADJUSTED_DAILY_RETURN_POLICY_VERSION:
+        if self.input_policy_version not in SUPPORTED_ADJUSTED_RETURN_POLICIES:
             raise ValueError("input adjusted-return policy version is invalid")
         if self.as_of_date >= self.decision_time.astimezone(_SHANGHAI).date():
             raise ValueError("risk as_of_date must strictly predate the decision date")
@@ -571,7 +571,7 @@ def _require_adjusted_return_batch(value: object) -> AdjustedDailyReturnBatch:
         raise TypeError("adjusted_returns must be a factory-produced AdjustedDailyReturnBatch")
     batch = value
     try:
-        if batch.policy_version != ADJUSTED_DAILY_RETURN_POLICY_VERSION:
+        if batch.policy_version not in SUPPORTED_ADJUSTED_RETURN_POLICIES:
             raise PortfolioRiskIntegrityError("adjusted-return policy version is invalid")
         decision_time = _aware_utc(batch.decision_time, field_name="decision_time")
         if batch.decision_time != decision_time:
@@ -625,6 +625,7 @@ def _require_adjusted_return_batch(value: object) -> AdjustedDailyReturnBatch:
             end_date=batch.end_date,
             symbols=batch.symbols,
             decision_time=decision_time,
+            policy_version=batch.policy_version,
         )
     except PortfolioRiskError:
         raise

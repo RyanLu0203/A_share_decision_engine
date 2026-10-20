@@ -215,6 +215,7 @@ class VerifiedMarketCatalog:
         "_attestations",
         "_closed",
         "_decision_time",
+        "_normalizers",
         "_tables",
     )
 
@@ -225,12 +226,14 @@ class VerifiedMarketCatalog:
         decision_time: datetime,
         attestations: tuple[MarketCatalogAttestation, ...],
         tables: dict[DatasetName, pa.Table],
+        normalizers: dict[DatasetName, tuple[str, ...]],
     ) -> None:
         if _construction_token is not _CATALOG_CONSTRUCTION_TOKEN:
             raise TypeError("VerifiedMarketCatalog must be opened by its verified factory")
         self._decision_time = decision_time
         self._attestations = attestations
         self._tables = dict(tables)
+        self._normalizers = dict(normalizers)
         self._closed = False
 
     @property
@@ -244,6 +247,12 @@ class VerifiedMarketCatalog:
     def attestation(self, dataset: DatasetName) -> MarketCatalogAttestation:
         dataset = self._require_present_dataset(dataset)
         return next(item for item in self._attestations if item.dataset is dataset)
+
+    def normalizer_versions(self, dataset: DatasetName) -> tuple[str, ...]:
+        """Normalization epochs from all replay-verified generations, without row discovery."""
+        self._require_open()
+        dataset = self._require_present_dataset(dataset)
+        return self._normalizers[dataset]
 
     def view_name(self, dataset: DatasetName) -> str:
         dataset = self._require_present_dataset(dataset)
@@ -353,6 +362,7 @@ def open_verified_market_catalog(
     canonical_heads = _validate_heads(heads)
 
     tables: dict[DatasetName, pa.Table] = {}
+    normalizers: dict[DatasetName, tuple[str, ...]] = {}
     attestations: list[MarketCatalogAttestation] = []
     for binding in canonical_heads:
         spec = _SPEC_BY_DATASET[binding.dataset]
@@ -374,6 +384,11 @@ def open_verified_market_catalog(
             raise AnalyticsCatalogIntegrityError(
                 f"failed to verify {binding.dataset.value} head: {error}"
             ) from error
+        normalizers[binding.dataset] = tuple(sorted({
+            loaded.manifest.normalizer_version
+            for generation in replay.history.generations
+            for loaded in (generation.commit, *generation.partitions, *generation.batches)
+        }))
         tables[binding.dataset] = table
         attestations.append(attestation)
 
@@ -382,6 +397,7 @@ def open_verified_market_catalog(
         decision_time=cutoff,
         attestations=tuple(attestations),
         tables=tables,
+        normalizers=normalizers,
     )
     try:
         yield catalog

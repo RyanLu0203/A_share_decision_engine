@@ -29,6 +29,7 @@ from ashare_decision_engine.features.market_inputs import (
     VerifiedMarketCatalog,
     load_market_feature_input,
 )
+from ashare_decision_engine.features.provider_price_returns import POLICY as _PROVIDER_PRICE_POLICY
 from ashare_decision_engine.storage.market import (
     ADJUSTMENT_FACTOR_SPEC,
     DAILY_BAR_SPEC,
@@ -175,6 +176,30 @@ ADJUSTED_DAILY_RETURN_SCHEMA: Final[pa.Schema] = pa.schema(
 )
 
 
+PROVIDER_ADJUSTED_PRICE_RETURN_SCHEMA_VERSION: Final = "provider_factor_adjusted_price_change.v1"
+SUPPORTED_ADJUSTED_RETURN_POLICIES: Final = frozenset(
+    (ADJUSTED_DAILY_RETURN_POLICY_VERSION, _PROVIDER_PRICE_POLICY)
+)
+PROVIDER_ADJUSTED_PRICE_RETURN_SCHEMA: Final[pa.Schema] = pa.schema(
+    [
+        field.with_metadata(
+            _metadata(unit="dimensionless", semantics="baostock_back_adjusted_price_factor.v1")
+        )
+        if field.name in {"adjustment_factor", "previous_adjustment_factor"}
+        else field
+        for field in ADJUSTED_DAILY_RETURN_SCHEMA
+    ],
+    metadata=_metadata(
+        schema_version=PROVIDER_ADJUSTED_PRICE_RETURN_SCHEMA_VERSION,
+        policy_version=_PROVIDER_PRICE_POLICY,
+        formula="(close_t*factor_t)/(previous_actual_close*previous_factor)-1",
+        rounding="1e-12_round_half_even_precision64",
+        semantics="provider_adjusted_price_change_not_investor_total_return",
+        policy_use_authorized="false",
+    ),
+)
+
+
 class AdjustedReturnStatus(StrEnum):
     """Whether a row has a previous actual input bar inside the history scope."""
 
@@ -212,7 +237,7 @@ class AdjustedDailyReturnBatch:
                 "AdjustedDailyReturnBatch values must be created by "
                 "derive_factor_adjusted_daily_returns()"
             )
-        if self.policy_version != ADJUSTED_DAILY_RETURN_POLICY_VERSION:
+        if self.policy_version not in SUPPORTED_ADJUSTED_RETURN_POLICIES:
             raise AdjustedDailyReturnIntegrityError("batch policy_version is invalid")
         decision_time = _aware_utc(
             self.decision_time,
@@ -253,6 +278,7 @@ class AdjustedDailyReturnBatch:
             end_date=self.end_date,
             symbols=self.symbols,
             decision_time=decision_time,
+            policy_version=self.policy_version,
         )
 
     @property
@@ -764,10 +790,17 @@ def _validate_output_table(
     end_date: date,
     symbols: tuple[str, ...] | None,
     decision_time: datetime,
+    policy_version: str = ADJUSTED_DAILY_RETURN_POLICY_VERSION,
 ) -> None:
+    if policy_version not in SUPPORTED_ADJUSTED_RETURN_POLICIES:
+        raise AdjustedDailyReturnIntegrityError("unsupported return policy")
+    legacy = policy_version == ADJUSTED_DAILY_RETURN_POLICY_VERSION
+    schema = ADJUSTED_DAILY_RETURN_SCHEMA if legacy else PROVIDER_ADJUSTED_PRICE_RETURN_SCHEMA
+    schema_version = ADJUSTED_DAILY_RETURN_SCHEMA_VERSION if legacy else PROVIDER_ADJUSTED_PRICE_RETURN_SCHEMA_VERSION
+    provider = _PROVIDER if legacy else "baostock"
     if not isinstance(table, pa.Table):
         raise AdjustedDailyReturnIntegrityError("batch table must be a pyarrow.Table")
-    if not table.schema.equals(ADJUSTED_DAILY_RETURN_SCHEMA, check_metadata=True):
+    if not table.schema.equals(schema, check_metadata=True):
         raise AdjustedDailyReturnIntegrityError(
             "batch table does not use the exact adjusted-return Arrow schema"
         )
@@ -775,7 +808,7 @@ def _validate_output_table(
         raise AdjustedDailyReturnIntegrityError(
             "batch end_date is after the Shanghai decision date"
         )
-    for schema_field in ADJUSTED_DAILY_RETURN_SCHEMA:
+    for schema_field in schema:
         if not schema_field.nullable and table[schema_field.name].null_count:
             raise AdjustedDailyReturnIntegrityError(
                 f"non-nullable output field {schema_field.name!r} contains nulls"
@@ -785,7 +818,7 @@ def _validate_output_table(
     previous_sort_key: tuple[date, str, str, str] | None = None
     seen_keys: set[tuple[date, str, str, str]] = set()
     for index, row in enumerate(table.to_pylist()):
-        if row.get("schema_version") != ADJUSTED_DAILY_RETURN_SCHEMA_VERSION:
+        if row.get("schema_version") != schema_version:
             raise AdjustedDailyReturnIntegrityError(
                 f"output row {index} has the wrong schema_version"
             )
@@ -815,9 +848,9 @@ def _validate_output_table(
             raise AdjustedDailyReturnIntegrityError(
                 f"output row {index} exchange does not match its symbol"
             )
-        if price_provider != _PROVIDER or factor_provider != _PROVIDER:
+        if price_provider != provider or factor_provider != provider:
             raise AdjustedDailyReturnIntegrityError(
-                f"output row {index} provider must be exactly {_PROVIDER!r}"
+                f"output row {index} provider must be exactly {provider!r}"
             )
 
         close = _decimal_value(row, "close_cny")

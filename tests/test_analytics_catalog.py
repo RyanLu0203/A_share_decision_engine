@@ -467,6 +467,7 @@ def test_reconciliation_amber_is_explicit_in_effective_head_quality(
     base_batch = loaded_batch.manifest
     assert isinstance(base_batch, BatchManifest)
     reconciled = ReconciledBatchManifest.model_construct(
+        normalizer_version=base_batch.normalizer_version,
         quality=base_batch.quality,
         reconciliation=MarketReconciliationEvidence.model_construct(
             status=QualityStatus.AMBER,
@@ -630,7 +631,21 @@ def test_catalog_constructor_is_factory_only() -> None:
             decision_time=_CUTOFF,
             attestations=(),
             tables={},
+            normalizers={},
         )
+
+
+def test_catalog_reports_normalization_epochs_from_the_complete_verified_history(tmp_path, monkeypatch):
+    fixture = _fixture(_table(_bar("600000.SH", _pit(symbol="600000.SH"))))
+    head = fixture.replay.history.generations[0]
+    earlier = replace(head, commit=replace(head.commit,
+        manifest=head.commit.manifest.model_copy(update={"normalizer_version": "legacy-source.v1"})))
+    replay = replace(fixture.replay, history=replace(fixture.replay.history, generations=(head, earlier)))
+    _install_replay(monkeypatch, replace(fixture, replay=replay))
+    with open_verified_market_catalog(tmp_path, (fixture.binding,), decision_time=_CUTOFF) as catalog:
+        assert catalog.normalizer_versions(DatasetName.DAILY_BAR) == ("fixture.daily-bar.v1", "legacy-source.v1")
+    with pytest.raises(AnalyticsCatalogClosedError):
+        catalog.normalizer_versions(DatasetName.DAILY_BAR)
 
 
 def test_catalog_closes_and_reopens_deterministically(

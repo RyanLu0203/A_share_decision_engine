@@ -16,7 +16,7 @@ from ashare_decision_engine.data.contracts import DatasetName
 from ashare_decision_engine.data.expected_universe import UniverseCoverageStatus
 from ashare_decision_engine.data.quality import QualityStatus
 from ashare_decision_engine.data.security_master import Exchange
-from ashare_decision_engine.features.adjusted_returns import ADJUSTED_DAILY_RETURN_POLICY_VERSION
+from ashare_decision_engine.features.adjusted_returns import SUPPORTED_ADJUSTED_RETURN_POLICIES
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
 
 MARKET_REGIME_SCHEMA_VERSION: Final = "market_regime.v1"
@@ -669,7 +669,7 @@ class RegimeLineage:
     inputs: tuple[InputLineage, ...]
 
     def __post_init__(self) -> None:
-        if self.adjusted_return_policy_version != ADJUSTED_DAILY_RETURN_POLICY_VERSION:
+        if self.adjusted_return_policy_version not in SUPPORTED_ADJUSTED_RETURN_POLICIES:
             raise MarketRegimeIntegrityError("adjusted return lineage policy is invalid")
         if type(self.history_start_date) is not date or type(self.output_start_date) is not date:
             raise MarketRegimeIntegrityError("lineage dates must be date values")

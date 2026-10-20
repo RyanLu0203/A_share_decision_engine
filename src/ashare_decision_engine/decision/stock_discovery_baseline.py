@@ -46,12 +46,12 @@ from ashare_decision_engine.decision.market_sector_baseline import (
 from ashare_decision_engine.decision.stock_discovery import calculate_stock_discovery
 from ashare_decision_engine.features.adjusted_returns import (
     AdjustedDailyReturnBatch,
-    derive_factor_adjusted_daily_returns,
 )
 from ashare_decision_engine.features.market_inputs import (
     MarketFeatureInput,
     load_market_feature_input,
 )
+from ashare_decision_engine.features.registered_returns import derive_registered_adjusted_returns
 from ashare_decision_engine.storage.analytics_catalog import (
     MarketHeadBinding,
     open_verified_market_catalog,
@@ -683,7 +683,7 @@ def _load_exact_market_closure(
                 for dataset in _MARKET_DATASETS
             }
             _require_exact_replay_tables(inputs, projections)
-            adjusted = derive_factor_adjusted_daily_returns(
+            adjusted = derive_registered_adjusted_returns(
                 catalog,
                 history_start_date=market_scope.start_date,
                 output_start_date=market_scope.start_date,

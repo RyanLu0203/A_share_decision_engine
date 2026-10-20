@@ -162,8 +162,20 @@ read-only failure; an exact retry does not repair a completed artifact. Partial
 publication can resume deterministically at the same explicit cutoff. SQL stores
 no derived rows and no source head or watermark advances. This policy describes
 provider-adjusted price changes only, with no investor total-return, account
-return or execution authority. Existing Tushare returns and P4/P5 factories are
-unchanged; full P3, accepted source selection and daily decisions remain gated.
+return or execution authority. The original Tushare return factory remains
+unchanged and rejects other providers. The research P4/P5/risk path has a separate
+registered adapter: it accepts the exact public unadjusted-price/back-factor
+normalization epochs only when the replayed commit, partition and batch history
+all use those epochs. Provider names or just the latest head label cannot select
+this path. Unknown or mixed public epochs fail closed.
+
+The adapter retains `baostock-observed-back-price-ratio.v1` and uses the distinct
+`provider_factor_adjusted_price_change.v1` Arrow schema, including explicit
+provider-price semantics and no policy-use authorization. It never relabels the
+provider or infers investor distribution returns. P4 lineage, P5 replay and
+research risk bind that same policy; changing return policy across a previous
+P4 regime state requires an explicit reset or migration. All eleven P3 inputs,
+accepted source selection, master/universe proof and daily decisions stay gated.
 The six-place percentage display in the report also fixes half-even rounding,
 so changing the caller's Decimal rounding mode cannot change replayed bytes.
 

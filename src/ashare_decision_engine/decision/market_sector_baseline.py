@@ -46,13 +46,11 @@ from ashare_decision_engine.decision.sector_rotation import (
     SectorRotationReadiness,
     build_sector_rotation_leaderboard,
 )
-from ashare_decision_engine.features.adjusted_returns import (
-    derive_factor_adjusted_daily_returns,
-)
 from ashare_decision_engine.features.market_inputs import (
     MarketFeatureInput,
     load_market_feature_input,
 )
+from ashare_decision_engine.features.registered_returns import derive_registered_adjusted_returns
 from ashare_decision_engine.storage.analytics_catalog import (
     MarketHeadBinding,
     open_verified_market_catalog,
@@ -589,7 +587,7 @@ def build_market_sector_baseline(
                 for dataset in _MARKET_DATASETS
             }
             _require_exact_replay_tables(market_inputs, projections)
-            adjusted_returns = derive_factor_adjusted_daily_returns(
+            adjusted_returns = derive_registered_adjusted_returns(
                 catalog,
                 history_start_date=market_scope.start_date,
                 output_start_date=market_scope.start_date,
@@ -603,6 +601,10 @@ def build_market_sector_baseline(
             "P4 feature derivation failed the exact P3 market closure"
         ) from error
 
+    if previous_baseline is not None and (
+        previous_baseline.regime.lineage.adjusted_return_policy_version != adjusted_returns.policy_version
+    ):
+        raise MarketSectorBaselineError("return policy transition requires an explicit state reset or migration")
     daily_bars = market_inputs[DatasetName.DAILY_BAR]
     daily_indicators = market_inputs[DatasetName.DAILY_INDICATOR]
     regime = calculate_market_regime(
