@@ -9,7 +9,7 @@
 | 从这里开始 | 入口 |
 |---|---|
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
-| 准备数据 | [本地大文件导入与回放](docs/CSMAR_POSTGRES.md#offline-file-import) · [每日接入和单股覆盖检查](docs/DAILY_DATA_INTAKE.md) |
+| 准备数据 | [多源并发查询与核对](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
 | 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
@@ -95,6 +95,22 @@ A_share_decision_engine/
 ```
 
 ## Data Architecture
+
+### 先看价格，再查证据
+
+查询沪深个股的单日收盘行情可独立运行，无需 CSMAR、Tushare、DeepSeek、数据库或个人密钥。新环境可用以下命令。已有开发环境在原有 `uv sync` 命令中追加 `--extra quotes` 即可。
+
+```bash
+uv sync --locked --python 3.12 --extra quotes --no-editable
+uv run --no-sync ashare-decision intake quote 000001.SZ 2025-01-02 --allow-network
+uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
+```
+
+腾讯证券、东方财富和 BaoStock 并发查询。先显示通过校验的首份未复权价格，再根据完整度、来源优先级和一致性逐项核对。超时或失败的源也会出现在报告中。成交量和成交额缺失时不会填零。
+
+终端依次输出来源计划、可用时的临时结果和最终核对记录。打开最后一行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。退出码 2 表示有缺项、单一来源、冲突或全部来源不可用，详见[结果解释](docs/DAILY_DATA_INTAKE.md#public-quote-review)。
+
+### 本地存储与可选文件导入
 
 PostgreSQL 17 的 `csmar` 保存原始采集、标准化观测和质量报告，`state` 登记运行、数据集版本、水位和日报。不可变 Parquet 与校验清单保存分析数据，DuckDB 按指定版本查询。受限原始数据、凭据、数据库和本机产物均留在 Git 之外。
 

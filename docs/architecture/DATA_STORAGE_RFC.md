@@ -56,6 +56,16 @@ Read [the operating guide](../CSMAR_POSTGRES.md) for initialization, import and 
 CSMAR observations remain research-only: import does not attest publication times, full-market
 coverage, vendor unit definitions, announcement entitlement or the accepted P2 contract.
 
+### Concurrent public research intake
+
+The [public EOD review](../DAILY_DATA_INTAKE.md#public-quote-review) implements a separate
+user-directed fast preview and quality review. Compatible sources run concurrently without
+a CSMAR dependency. Preview is provisional, final selection is independent of arrival order,
+and source-specific gaps, errors, disagreements and field choices remain auditable under a
+versioned policy. Only normalized research observations and their review are retained in
+these local receipts. The formal comparison-only P2 contract below is unchanged. This
+review cannot replace rows in an accepted market dataset or advance a watermark.
+
 ### Existing lake and registry implementation
 
 Use three complementary components:

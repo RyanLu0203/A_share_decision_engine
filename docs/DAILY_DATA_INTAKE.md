@@ -6,6 +6,67 @@ dataset. Only all eleven datasets plus the manifest-attested expected universe c
 call the existing P3 snapshot factory. Partial input is never a P3 snapshot or a
 successful P9 run.
 
+## Public quote review
+
+The independent public EOD path requires Python 3.12 and the `quotes` extra. No CSMAR,
+Tushare, database, event model or personal provider token is needed. In a fresh checkout
+run `uv sync --locked --python 3.12 --extra quotes --no-editable`. In an existing development
+environment add `--extra quotes` to your usual sync flags. Reinstall the package after edits.
+
+```bash
+uv run --no-sync ashare-decision intake quote 000001.SZ 2025-01-02 --allow-network
+uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
+```
+
+The request covers one unadjusted Shanghai or Shenzhen A share and one civil date.
+The EOD cutoff is 15:30 Shanghai time on the requested date. The workflow does not
+substitute an adjacent session or infer suspension from missing rows.
+
+| Source | Observation and unit checks |
+|---|---|
+| [Tencent Securities](https://gu.qq.com/) | Bounded HTTPS response for the exact symbol and date. Only the unadjusted day series is eligible. Positive activity is required. Use only OHLC because native volume units may vary. |
+| [Eastmoney via AKShare](https://akshare.akfamily.xyz/data/stock/stock_quote.html) | Request daily unadjusted data, check SDK projection, date and code, multiply hands by 100, keep CNY turnover. The SDK response does not independently attest the adjustment or trading-status flags. |
+| [BaoStock](https://baostock.com/mainContent?file=DailyUpdates.md) | Anonymous SDK session. Verify native symbol, session, unadjusted flag 3 and trading status 1. Use shares and CNY. |
+
+### Reading a run
+
+1. `STARTED` prints the scope, policy, endpoint or SDK method for each source and the
+   per-source deadline. Three isolated workers start concurrently. Each gets 15 seconds
+   including import and connection time. No automatic retries or credential fallback.
+2. `PREVIEW` appears as soon as the first valid, positive OHLC bar is available. It is
+   provisional. Malformed or empty responses cannot win. If all attempts fail, skip preview.
+3. `FINAL` accounts for every attempt. The receipt stores source identifiers, timings,
+   observed normalized inputs or safe failure codes, the provisional source, the final
+   source and supporting sources per field, and any conflicting values. `filled` lists
+   previously missing fields. `replaced` means the selected source changed, even when the
+   numeric value stayed the same. `withheld` lists retracted preview fields.
+
+`public-eod-review.v1` ranks validated observations by number of available fields, then
+BaoStock, Eastmoney, Tencent. The tie-break favors explicit status, adjustment and unit
+evidence. This is a versioned heuristic, not a measured accuracy ranking. Latency affects
+only the preview. Require exact decimal price agreement. A price conflict withholds all
+four price fields. For share volume and CNY turnover the largest cross-source difference
+must stay within both 0.1% of the smaller observation and the respective absolute cap
+of 100 shares or CNY 1,000. A disputed total is withheld. No averaging or zero filling.
+All six fields need at least two agreeing observations to obtain `RECONCILED`.
+
+| Status | Meaning | Exit |
+|---|---|---|
+| `RECONCILED` | Six corroborated fields | 0 |
+| `DEGRADED` | Complete, at least one field has only a single source | 2 |
+| `PARTIAL` | Missing fields | 2 |
+| `CONFLICT` | Conflicting observations withheld | 2 |
+| `UNAVAILABLE` | No eligible observation | 2 |
+
+Open `report_path` for the Chinese Markdown summary. The canonical JSON in
+`data/reports/public-quotes/<receipt_sha256>.json` remains local. Pass the printed
+`receipt_sha256` to `replay-quote` to verify the digest and recompute the review offline.
+Replay returns the same quality status. Invalid scope, storage errors and integrity
+failures return 1. CLI usage errors, including missing network consent, return 2 before
+any query. A receipt preserves normalized observations and does not authenticate a
+provider or archive raw network traffic. The decision clock records the actual review time.
+This path does not establish historical availability or write a P2, P3 or P9 input.
+
 ## Per-symbol coverage before P3 closure
 
 ```bash
