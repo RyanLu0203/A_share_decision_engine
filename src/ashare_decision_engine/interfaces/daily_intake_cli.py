@@ -167,6 +167,7 @@ def quote(
     trade_date: str,
     allow_network: bool = False,
     root: Path | None = None,
+    store: bool = False,
 ) -> None:
     """Race public daily quotes, emit a provisional bar, then persist all source evidence."""
     if not allow_network:
@@ -186,6 +187,9 @@ def quote(
                     "report_path": str(path.with_suffix(".md")),
                 }
             typer.echo(json.dumps(event, ensure_ascii=False))
+            if store and event["stage"] == "FINAL":
+                from ashare_decision_engine.interfaces.warehouse_cli import store_review
+                typer.echo(json.dumps({"stage": "STORED", **store_review(layout, sha)}))
     except (OSError, ValueError, TypeError, KeyError):
         typer.echo("Quote failed. Check the SH/SZ code, closed trading date and local storage.", err=True)
         raise typer.Exit(1) from None
@@ -237,6 +241,7 @@ def _run_research(
     root: Path | None,
     events: Iterator[dict[str, Any]] | None = None,
     receipt: str | None = None,
+    store: bool = False,
 ) -> None:
     from ashare_decision_engine.storage.public_research import load_research, save_research
 
@@ -255,6 +260,9 @@ def _run_research(
         else:
             raise ValueError("missing research request")
         typer.echo(json.dumps(_research_summary(layout, report, receipt), ensure_ascii=False))
+        if store:
+            from ashare_decision_engine.interfaces.warehouse_cli import store_review
+            typer.echo(json.dumps({"stage": "STORED", **store_review(layout, receipt)}))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
         typer.echo("Research failed. Check the scope, closed dates, receipt and local storage.", err=True)
         raise typer.Exit(1) from None
@@ -264,7 +272,8 @@ def _run_research(
 
 @app.command("research")
 def research(
-    symbol: str, trade_date: str, allow_network: bool = False, root: Path | None = None
+    symbol: str, trade_date: str, allow_network: bool = False, root: Path | None = None,
+    store: bool = False,
 ) -> None:
     """Check quotes, valuation, trading activity, yields and disclosures for an SH/SZ stock."""
     if not allow_network:
@@ -275,7 +284,7 @@ def research(
         day = date.fromisoformat(trade_date)
     except ValueError:
         raise typer.BadParameter("expected YYYY-MM-DD") from None
-    _run_research(root, research_events(symbol, day))
+    _run_research(root, research_events(symbol, day), store=store)
 
 
 @app.command("month")
@@ -283,6 +292,7 @@ def month(
     year_month: str,
     allow_network: bool = False,
     with_tushare: Annotated[bool, typer.Option(help="Also query daily_basic via TUSHARE_TOKEN.")] = False,
+    store: bool = False,
     root: Path | None = None,
 ) -> None:
     """Check two full calendars for an ended YYYY-MM and export main-board observations."""
@@ -290,7 +300,7 @@ def month(
         raise typer.BadParameter("pass --allow-network to query monthly research sources")
     from ashare_decision_engine.orchestration.monthly_review import monthly_events
 
-    _run_research(root, monthly_events(year_month, with_tushare=with_tushare))
+    _run_research(root, monthly_events(year_month, with_tushare=with_tushare), store=store)
 
 
 @app.command("replay-research")
