@@ -32,11 +32,10 @@ providers = [
   "baostock>=0.8,<1",
   "httpx>=0.28,<1",
   "pandas>=2.2,<3",
-  "tenacity>=9,<10",
   "tushare>=1.4,<2",
 ]
 data = [
-  "ashare-decision-engine[etl,lakehouse,providers]",
+  "ashare-decision-engine[etl,lakehouse,postgres,providers]",
 ]
 ml = [
   "joblib>=1.4,<2",
