@@ -23,6 +23,15 @@ When code and prose disagree, stop and surface the conflict. Do not silently inv
 
 ## Development Rules
 
+- For external data, keep the default acquisition path usable without CSMAR. Start
+  compatible independent sources concurrently with a bounded deadline. Show the first
+  valid result immediately as provisional, then cross-check all completed observations.
+  Rank by documented quality, fill supported gaps, and surface disagreements. Never
+  let latency decide the final value or silently overwrite a published snapshot.
+- Each run must disclose source names, public endpoints or local evidence identifiers,
+  scope, clocks, failures and field-level attribution. Keep replayable receipts even
+  for failed and partial runs. No credentials or private request URLs in diagnostics.
+  Existing acceptance contracts still apply to promotion into P2/P3.
 - Work on one clearly named issue or capability at a time.
 - Prefer domain names such as `security_master.py` or `market_regime.py`; never create `goal01.py`, `phase2_final.py` or workflow-preservation modules.
 - Keep modules focused. Split a file when it mixes provider calls, normalization, storage and decision logic.

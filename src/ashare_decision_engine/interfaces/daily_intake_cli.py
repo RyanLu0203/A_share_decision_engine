@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import typer
 from pydantic import AwareDatetime, BaseModel, ConfigDict
@@ -15,9 +15,11 @@ from ashare_decision_engine.data.contracts import DatasetName
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from ashare_decision_engine.storage.layout import LakeLayout
 
-app = typer.Typer(no_args_is_help=True, help="Replay daily source pins before building the closed P3 snapshot.")
+app = typer.Typer(no_args_is_help=True, help="Collect and replay stock or monthly research, or verify pinned daily inputs.")
 
 
 class _Frozen(BaseModel):
@@ -157,3 +159,151 @@ def review(path: str, sha256: str, root: Path | None = None) -> None:
         raise typer.Exit(1) from None
     typer.echo(json.dumps(receipt, sort_keys=True))
     raise typer.Exit(2)
+
+
+@app.command("quote")
+def quote(
+    symbol: str,
+    trade_date: str,
+    allow_network: bool = False,
+    root: Path | None = None,
+    store: bool = False,
+) -> None:
+    """Race public daily quotes, emit a provisional bar, then persist all source evidence."""
+    if not allow_network:
+        raise typer.BadParameter("pass --allow-network for the public quote sources")
+    from ashare_decision_engine.orchestration.quote_intake import quote_events
+    from ashare_decision_engine.storage.quote_review import save_review
+
+    try:
+        _, layout = _context(root)
+        for event in quote_events(symbol, date.fromisoformat(trade_date)):
+            if event["stage"] == "FINAL":
+                sha, path = save_review(layout, event)
+                event = {
+                    **event,
+                    "receipt_sha256": sha,
+                    "receipt_path": str(path),
+                    "report_path": str(path.with_suffix(".md")),
+                }
+            typer.echo(json.dumps(event, ensure_ascii=False))
+            if store and event["stage"] == "FINAL":
+                from ashare_decision_engine.interfaces.warehouse_cli import store_review
+                typer.echo(json.dumps({"stage": "STORED", **store_review(layout, sha)}))
+    except (OSError, ValueError, TypeError, KeyError):
+        typer.echo("Quote failed. Check the SH/SZ code, closed trading date and local storage.", err=True)
+        raise typer.Exit(1) from None
+    if event["status"] != "RECONCILED":
+        raise typer.Exit(2)
+
+
+@app.command("replay-quote")
+def replay_quote(receipt_sha256: str, root: Path | None = None) -> None:
+    """Rebuild a saved public quote review offline from the exact recorded inputs."""
+    from ashare_decision_engine.storage.quote_review import load_review
+
+    try:
+        _, layout = _context(root)
+        report = load_review(layout, receipt_sha256)
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        typer.echo("Quote replay failed. Check the receipt digest and source evidence.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps({**report, "receipt_sha256": receipt_sha256}, ensure_ascii=False))
+    if report["status"] != "RECONCILED":
+        raise typer.Exit(2)
+
+
+def _research_summary(layout: LakeLayout, report: dict[str, Any], sha: str) -> dict[str, Any]:
+    from ashare_decision_engine.storage.public_research import receipt_path
+
+    path = receipt_path(layout, sha)
+    summary = {
+        **report,
+        "attempts": [{k: v for k, v in a.items() if k != "values"} for a in report["attempts"]],
+        "receipt_sha256": sha,
+        "receipt_path": str(path),
+        "report_path": str(path.with_suffix(".md")),
+    }
+    if report["kind"] == "month":
+        for key in (
+            "main_board", "indicators", "indicator_conflicts", "indicator_sources",
+            "indicator_corroboration", "missing_indicators", "extra_indicators",
+        ):
+            count = len(summary.pop(key))
+            if key not in ("indicator_sources", "indicator_corroboration"):
+                summary[key + "_count"] = count
+        if report["main_board"]:
+            summary["csv_path"] = str(path.with_suffix(".csv"))
+    return summary
+
+
+def _run_research(
+    root: Path | None,
+    events: Iterator[dict[str, Any]] | None = None,
+    receipt: str | None = None,
+    store: bool = False,
+) -> None:
+    from ashare_decision_engine.storage.public_research import load_research, save_research
+
+    try:
+        _, layout = _context(root)
+        if receipt is not None:
+            report = load_research(layout, receipt)
+        elif events is not None:
+            for report in events:
+                if report["stage"] == "FINAL":
+                    break
+                typer.echo(json.dumps(report, ensure_ascii=False))
+            else:
+                raise ValueError("missing research result")
+            receipt = save_research(layout, report)
+        else:
+            raise ValueError("missing research request")
+        typer.echo(json.dumps(_research_summary(layout, report, receipt), ensure_ascii=False))
+        if store:
+            from ashare_decision_engine.interfaces.warehouse_cli import store_review
+            typer.echo(json.dumps({"stage": "STORED", **store_review(layout, receipt)}))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+        typer.echo("Research failed. Check the scope, closed dates, receipt and local storage.", err=True)
+        raise typer.Exit(1) from None
+    if report["status"] != "COMPLETE":
+        raise typer.Exit(2)
+
+
+@app.command("research")
+def research(
+    symbol: str, trade_date: str, allow_network: bool = False, root: Path | None = None,
+    store: bool = False,
+) -> None:
+    """Check quotes, valuation, trading activity, yields and disclosures for an SH/SZ stock."""
+    if not allow_network:
+        raise typer.BadParameter("pass --allow-network to query public research sources")
+    from ashare_decision_engine.orchestration.public_research import research_events
+
+    try:
+        day = date.fromisoformat(trade_date)
+    except ValueError:
+        raise typer.BadParameter("expected YYYY-MM-DD") from None
+    _run_research(root, research_events(symbol, day), store=store)
+
+
+@app.command("month")
+def month(
+    year_month: str,
+    allow_network: bool = False,
+    with_tushare: Annotated[bool, typer.Option(help="Also query daily_basic via TUSHARE_TOKEN.")] = False,
+    store: bool = False,
+    root: Path | None = None,
+) -> None:
+    """Check two full calendars for an ended YYYY-MM and export main-board observations."""
+    if not allow_network:
+        raise typer.BadParameter("pass --allow-network to query monthly research sources")
+    from ashare_decision_engine.orchestration.monthly_review import monthly_events
+
+    _run_research(root, monthly_events(year_month, with_tushare=with_tushare), store=store)
+
+
+@app.command("replay-research")
+def replay_research(receipt_sha256: str, root: Path | None = None) -> None:
+    """Verify a stock or monthly review offline and recompute the result from its evidence."""
+    _run_research(root, receipt=receipt_sha256)

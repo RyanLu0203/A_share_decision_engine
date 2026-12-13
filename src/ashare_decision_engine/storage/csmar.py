@@ -52,6 +52,25 @@ CREATE TABLE IF NOT EXISTS csmar.daily_observation (
     CHECK (low_cny <= open_cny AND low_cny <= close_cny AND high_cny >= open_cny AND high_cny >= close_cny)
 );
 CREATE INDEX IF NOT EXISTS daily_observation_symbol_date ON csmar.daily_observation (symbol, trade_date);
+CREATE TABLE IF NOT EXISTS csmar.daily_file (
+    source_sha256 text PRIMARY KEY CHECK (source_sha256 ~ '^[0-9a-f]{64}$'),
+    manifest_sha256 text NOT NULL CHECK (manifest_sha256 ~ '^[0-9a-f]{64}$'),
+    profile text NOT NULL CHECK (profile = 'csmar.TRD_Dalyr.file.v1'),
+    observed_at timestamptz NOT NULL,
+    byte_count bigint NOT NULL CHECK (byte_count BETWEEN 1 AND 2147483648),
+    part_count integer NOT NULL CHECK (part_count > 0),
+    row_count integer NOT NULL CHECK (row_count > 0),
+    excluded_count integer NOT NULL CHECK (excluded_count >= 0 AND excluded_count < row_count),
+    policy_use_authorized boolean NOT NULL DEFAULT false CHECK (NOT policy_use_authorized)
+);
+CREATE TABLE IF NOT EXISTS csmar.daily_file_part (
+    source_sha256 text NOT NULL REFERENCES csmar.daily_file DEFERRABLE INITIALLY DEFERRED,
+    part_no integer NOT NULL CHECK (part_no >= 0),
+    batch_id text REFERENCES csmar.import_batch,
+    original_bytes bytea CHECK (octet_length(original_bytes) BETWEEN 1 AND 8388608),
+    PRIMARY KEY (source_sha256, part_no),
+    CHECK (batch_id IS NOT NULL OR original_bytes IS NOT NULL)
+);
 """
 
 
@@ -122,6 +141,15 @@ def _validate_scope(
 def publish(
     connection: Any, source: bytes, source_format: str, metadata: dict[str, Any]
 ) -> dict[str, Any]:
+    with connection.transaction():
+        batch_id = _stage_batch(connection, source, source_format, metadata)
+        return replay(connection, batch_id)
+
+
+def _stage_batch(
+    connection: Any, source: bytes, source_format: str, metadata: dict[str, Any]
+) -> str:
+    """Stage an exact batch. The enclosing publisher must verify replay before commit."""
     from psycopg.types.json import Jsonb
 
     native = _rows(source, source_format)
@@ -130,28 +158,35 @@ def publish(
     mapped = observations(native, observed_date=now.astimezone(ZoneInfo("Asia/Shanghai")).date())
     quality = quality_summary(native, mapped)
     batch_id = _identity(source, source_format, metadata)
-    with connection.transaction():
-        inserted = connection.execute(
-            "INSERT INTO csmar.import_batch (batch_id,profile,source_format,source_sha256,source_bytes,observed_at,request_metadata,quality,row_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (batch_id) DO NOTHING RETURNING batch_id",
-            (
-                batch_id,
-                PROFILE,
-                source_format,
-                hashlib.sha256(source).hexdigest(),
-                source,
-                now,
-                Jsonb(metadata),
-                Jsonb(quality),
-                len(mapped),
-            ),
-        ).fetchone()
-        if inserted:
-            with connection.cursor() as cursor:
-                cursor.executemany(
-                    "INSERT INTO csmar.daily_observation (batch_id,symbol,trade_date,open_cny,high_cny,low_cny,close_cny,volume_shares,amount_cny) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    [(batch_id, *(row[column] for column in COLUMNS)) for row in mapped],
-                )
-        return replay(connection, batch_id)
+    inserted = connection.execute(
+        """INSERT INTO csmar.import_batch
+           (batch_id, profile, source_format, source_sha256, source_bytes, observed_at,
+            request_metadata, quality, row_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (batch_id) DO NOTHING RETURNING batch_id""",
+        (
+            batch_id,
+            PROFILE,
+            source_format,
+            hashlib.sha256(source).hexdigest(),
+            source,
+            now,
+            Jsonb(metadata),
+            Jsonb(quality),
+            len(mapped),
+        ),
+    ).fetchone()
+    if inserted:
+        with (
+            connection.cursor() as cursor,
+            cursor.copy(
+                """COPY csmar.daily_observation
+               (batch_id, symbol, trade_date, open_cny, high_cny, low_cny, close_cny,
+                volume_shares, amount_cny) FROM STDIN"""
+            ) as writer,
+        ):
+            for row in mapped:
+                writer.write_row((batch_id, *(row[column] for column in COLUMNS)))
+    return batch_id
 
 
 def import_csv(connection: Any, path: Path) -> dict[str, Any]:

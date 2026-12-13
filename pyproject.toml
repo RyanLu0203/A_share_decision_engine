@@ -27,16 +27,18 @@ lakehouse = [
 etl = [
   "polars>=1.20,<2",
 ]
-providers = [
+quotes = [
   "akshare>=1.18,<2",
   "baostock>=0.8,<1",
   "httpx>=0.28,<1",
   "pandas>=2.2,<3",
-  "tenacity>=9,<10",
+]
+providers = [
+  "ashare-decision-engine[quotes]",
   "tushare>=1.4,<2",
 ]
 data = [
-  "ashare-decision-engine[etl,lakehouse,providers]",
+  "ashare-decision-engine[etl,lakehouse,postgres,providers]",
 ]
 ml = [
   "joblib>=1.4,<2",

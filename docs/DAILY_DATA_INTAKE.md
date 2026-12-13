@@ -6,6 +6,149 @@ dataset. Only all eleven datasets plus the manifest-attested expected universe c
 call the existing P3 snapshot factory. Partial input is never a P3 snapshot or a
 successful P9 run.
 
+## Monthly and single-stock research
+
+月度价值研究先固定当月最后一个交易日和当日股票清单，再核对指标。以下命令可独立运行，默认无需 CSMAR 许可、数据库、付费令牌或大模型服务。新环境安装 Python 3.12 与 `quotes` 扩展。在现有环境中将 `--extra quotes` 加入原有的安装命令。
+
+```bash
+uv sync --locked --python 3.12 --extra quotes --no-editable
+uv run --no-sync ashare-decision intake month 2025-01 --allow-network
+uv run --no-sync ashare-decision intake research 000001.SZ 2025-01-27 --allow-network
+uv run --no-sync ashare-decision intake replay-research RECEIPT_SHA256
+```
+
+用月报的 `trade_date` 查询候选股。命令输出为分行 JSON。第一行列出本次要查的数据源与接口，每组首份通过校验的数据以 `PREVIEW` 标识。`FINAL` 行记录结果、每次尝试的耗时和来源。用实际的 `receipt_sha256` 代替上面的占位符即可离线重放。月报和单股报告统一保存在 `data/reports/public-research/`，文件名为规范 JSON 的 SHA-256。
+
+使用 `warehouse sync` 可将已有收据离线入库。在采集命令上加 `--store` 时，完成入库后还会输出 `STORED`。详见[研究仓库操作说明](RESEARCH_WAREHOUSE.md)。
+
+| 输出 | 如何使用 |
+| --- | --- |
+| `report_path` | 中文 Markdown。看可用范围、单源数据、冲突、错误与耗时。 |
+| `csv_path` | 仅当有可用的主板交易清单时生成。证券代码包含交易所后缀，各指标紧邻一列来源，缺项或冲突留空。 |
+| `receipt_path` | 规范 JSON 是核对依据。保留请求范围、标准化观测、时间、已脱敏错误、规则版本与复核结果，不存用户凭据。离线重放校验哈希并从观测重新计算。 |
+| `status` | `COMPLETE` 表示计划内请求和预期字段齐备，退出码 0。清单差异、缺项或请求失败可得到 `PARTIAL`。冲突为 `CONFLICT`，无法取得有效结果为 `UNAVAILABLE`。后三种返回 2，均保留记录。范围、存储或摘要校验失败返回 1。 |
+
+网络开关默认关闭，缺少 `--allow-network` 时不会发出请求。单项失败时，系统既不使用邻日数据也不把缺项填零。公开来源可能改版、超时或限流。即使状态为 `COMPLETE`，单源字段仍只表示该供应商的观测。回放核对的是本地保存的规范数据，不能证明供应商发布过这些数字，也不会补造历史披露时间。所有研究路径均标记 `policy_use_authorized=false`，不发布正式 P2/P3 数据，不触发仓位动作。
+
+### Monthly review
+
+```mermaid
+flowchart TD
+  M[已结束月份] --> C1[深交所日历]
+  M --> C2[BaoStock 日历]
+  C1 --> C{逐日一致且有交易日}
+  C2 --> C
+  C -->|否| B[保存缺口或冲突并停止]
+  C -->|是| D[最后交易日]
+  D --> U[BaoStock 交易状态]
+  D --> E[东方财富批量估值]
+  D -. 显式启用 .-> T[Tushare daily_basic]
+  U --> R[按日期和证券代码核对]
+  E --> R
+  T --> R
+  R --> S[全量证据与覆盖差异]
+  R --> L[主板交易清单与逐字段来源]
+  L --> Q[按代码单独查询估值、行情、两融、利率和公告]
+  Q --> F[分组预览后核对冲突并保存独立报告]
+```
+
+`public-month.v1` 只接受按上海时间已结束的自然月。先并发查[深交所](https://www.szse.cn/api/report/exchange/onepersistenthour/monthList)和 [BaoStock](https://baostock.com/mainContent?file=DailyUpdates.md) 日历，每源 15 秒。任何一天不一致、缺一份日历或没有交易日时，不启动第二阶段。通过后才按最后一个交易日并发请求以下资料，每项最多 45 秒。
+
+| 资料 | 来源与规则 |
+| --- | --- |
+| 交易清单 | BaoStock 的 `query_all_stock(day=...)`。核对指定日期回显及交易状态。按代码段统计沪深主板、创业板和科创板。排除北交所、B 股、基金、指数和已识别的存托凭证。保留停牌证据，只有交易状态为 1 的主板股票进入 CSV。 |
+| 月末估值 | [东方财富估值表](https://akshare.akfamily.xyz/data/stock/stock_valuation.html)的底层报表 `RPT_VALUEANALYSIS_DET`。按日期过滤、证券代码排序，每页至多 5,000 行、最多 3 页。校验页数、总行数、排序、重复记录、证券代码和交易日。任一页失败则放弃该源的整批值。 |
+| 可选复核 | 已有授权时在本机通过环境变量提供 `TUSHARE_TOKEN`，并向 `intake month` 显式追加 `--with-tushare`。只在专用采集子进程读取令牌，向[固定 HTTPS 接口](https://tushare.pro/document/1?doc_id=130)发送一次 [daily_basic](https://tushare.pro/document/2?doc_id=32) 请求。达到 6,000 行上限或出现更多页标记时拒收。缺少令牌、权限或响应时，其他来源继续完成。 |
+
+交易清单和指标以当日全部正常交易的沪深 A 股为对照。查看 `indicator_coverage`、`missing_indicators`、`extra_indicators` 和 `indicator_missing_fields`。若未取回交易清单，`indicator_coverage_checked=false`，不从有价格的股票倒推交易资格。板块由历史代码段筛选，实际上市、风险警示、退市状态、账户权限和最小买入预算仍需在选股层单独验证。
+
+同一指标的两源比较采用十进制数。收盘价要求完全一致，PE TTM、PS TTM 容差为 0.00005 倍，总市值为 0.5 元。这些是版本化舍入容差，尚未按供应商长期误差校准。容差内优先保留东方财富原始精度，缺项可由 Tushare 补全。Tushare 总市值从万元转为元，换手率为百分数。普通 `pb` 与最近季度 `pb_mrq` 并列。冲突字段隔离并保留双方原值，其他字段可用。负市盈率按原值记录，不能据此直接认定低估。
+
+### Single-stock review
+
+`public-stock.v1` 对同一标的和同一天启动 11 项查询，每项独立计时 15 秒。单股和月度路径都采用隔离进程，保存各自真实采集时间。首份有效结果用于预览，先到不增加最终权重。
+
+| 资料 | 核对方法 |
+| --- | --- |
+| 未复权日线 | 四个行情来源按下节规则核对。单独保留 `quote_status`。 |
+| 估值与换手 | [BaoStock](https://baostock.com/mainContent?file=DailyUpdates.md) 与[东方财富](https://akshare.akfamily.xyz/data/stock/stock_valuation.html)核对 PE TTM、PB MRQ、PS TTM。绝对差超过 0.000001 倍则隔离该项。相符时优先采用有交易状态、复权标记的 BaoStock。换手率来自 BaoStock，总市值来自东方财富。 |
+| 融资融券 | 按交易所选[上交所](https://www.sse.com.cn/market/othersdata/margin/detail/)或[深交所](https://www.szse.cn/disclosure/margin/margin/index.html)。融资买入、余额用元，融券卖出用股。上海另有融资偿还，深圳按原表亿元和万股换算，保留原有舍入限制。空表不能证明零交易。 |
+| 订单规模 | [东方财富资金流](https://data.eastmoney.com/zjlx/detail.html)仅核对最近至多 120 行内的指定日期。资金流分类不能识别买方身份，不能替代逐笔成交。 |
+| 宏观利率 | [中债](https://yield.chinabond.com.cn/cbweb-mn/pgxh/showHistory) 1 年和 10 年国债、[美国财政部](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed) 2 年和 10 年国债。各自使用当地日期和百分数，两个市场不能互为补值。同日美债不能作为当日 A 股收盘时已知的输入。 |
+| 公告索引 | 通过[巨潮资讯](https://www.cninfo.com.cn/new/commonUrl?url=disclosure%2Flist%2Fnotice)核对发行人。回看含指定日在内的 7 个自然日，排除上海当天尚未结束的公告。超过单页 30 条时拒收。区分成功空页和请求失败，只列日期、标题和链接，不下载 PDF、不生成情绪分。 |
+
+### Financial statement source evaluation
+
+月末倍数用于快速核对。要复现 V/P 和 EV/EBITDA，仍需区分报表期、原始公告日、修订版本及当时可用股本。推荐按以下顺序评估后续来源。
+
+1. 将授权的历史研究样本冻结为可选对照，固定月份、股票、交易范围、公式及数据截止时间。默认采集不读取 CSMAR。
+2. 先用 Tushare 与公开源比较月末收盘价、倍数和总市值。AKShare 包装的东方财富数据与同一底层报表只算一家。异常样本回到巨潮披露逐项核对。
+3. 对财务历史优先评估 [RQData 的 get_pit_financials_ex](https://www.ricequant.com/doc/rqdata/python/stock-mod) 的日期和多版本查询，再对比[聚宽的日期查询与报告期查询](https://cdn.joinquant.com/help/img/JoinQuantAPI.pdf#page=37)。以更正公告前后的同一报告期为测试样本。RQData、JQData 和 iFinD 尚未接入本路径，许可、成本和实际覆盖均需另行核验。
+4. 分来源记录按月字段覆盖率、晚于截止时间才出现的记录数、同口径差值和缺项原因。完成财务口径核验后再比较两套估值排名的秩相关、候选名单重合率和换手影响。财报修订不能反写到更早的决策日。
+
+## Public quote review
+
+The independent public EOD path requires Python 3.12 and the `quotes` extra. No CSMAR,
+Tushare, database, event model or personal provider token is needed. In a fresh checkout
+run `uv sync --locked --python 3.12 --extra quotes --no-editable`. In an existing development
+environment add `--extra quotes` to your usual sync flags. Reinstall the package after edits.
+
+```bash
+uv run --no-sync ashare-decision intake quote 000001.SZ 2025-01-02 --allow-network
+uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
+```
+
+The request covers one unadjusted Shanghai or Shenzhen A share and one civil date.
+The EOD cutoff is 15:30 Shanghai time on the requested date. The workflow does not
+substitute an adjacent session or infer suspension from missing rows.
+
+| Source | Observation and unit checks |
+|---|---|
+| [Tencent Securities](https://gu.qq.com/) | Bounded HTTPS response for the exact symbol and date. Only the unadjusted day series is eligible. Positive activity is required. Use only OHLC because native volume units may vary. |
+| [Sina Finance](https://finance.sina.com.cn/) | Exact date in a rolling window of up to 1,023 unadjusted daily observations. Check the symbol-bound response. Use OHLC only. |
+| [Eastmoney via AKShare](https://akshare.akfamily.xyz/data/stock/stock_quote.html) | Request daily unadjusted data, check SDK projection, date and code, multiply hands by 100, keep CNY turnover. The SDK response does not independently attest the adjustment or trading-status flags. |
+| [BaoStock](https://baostock.com/mainContent?file=DailyUpdates.md) | Anonymous SDK session. Verify native symbol, session, unadjusted flag 3 and trading status 1. Use shares and CNY. |
+
+### Reading a run
+
+1. `STARTED` prints the scope, policy, endpoint or SDK method for each source and the
+   per-source deadline. Four isolated workers start concurrently. Each gets 15 seconds
+   including import and connection time. No automatic retries or credential fallback.
+2. `PREVIEW` appears as soon as the first valid, positive OHLC bar is available. It is
+   provisional. Malformed or empty responses cannot win. If all attempts fail, skip preview.
+3. `FINAL` accounts for every attempt. The receipt stores source identifiers, timings,
+   observed normalized inputs or safe failure codes, the provisional source, the final
+   source and supporting sources per field, and any conflicting values. `filled` lists
+   previously missing fields. `replaced` means the selected source changed, even when the
+   numeric value stayed the same. `withheld` lists retracted preview fields.
+
+Existing three-source `public-eod-review.v1` receipts replay under their original policy.
+`public-eod-review.v2` ranks validated observations by number of available fields, then
+BaoStock, Eastmoney, Tencent, Sina. The tie-break favors explicit status, adjustment and unit
+evidence. This is a versioned heuristic, not a measured accuracy ranking. Latency affects
+only the preview. Require exact decimal price agreement. A price conflict withholds all
+four price fields. For share volume and CNY turnover the largest cross-source difference
+must stay within both 0.1% of the smaller observation and the respective absolute cap
+of 100 shares or CNY 1,000. A disputed total is withheld. No averaging or zero filling.
+All six fields need at least two agreeing observations to obtain `RECONCILED`.
+
+| Status | Meaning | Exit |
+|---|---|---|
+| `RECONCILED` | Six corroborated fields | 0 |
+| `DEGRADED` | Complete, at least one field has only a single source | 2 |
+| `PARTIAL` | Missing fields | 2 |
+| `CONFLICT` | Conflicting observations withheld | 2 |
+| `UNAVAILABLE` | No eligible observation | 2 |
+
+Open `report_path` for the Chinese Markdown summary. The canonical JSON in
+`data/reports/public-quotes/<receipt_sha256>.json` remains local. Pass the printed
+`receipt_sha256` to `replay-quote` to verify the digest and recompute the review offline.
+Replay returns the same quality status. Invalid scope, storage errors and integrity
+failures return 1. CLI usage errors, including missing network consent, return 2 before
+any query. A receipt preserves normalized observations and does not authenticate a
+provider or archive raw network traffic. The decision clock records the actual review time.
+This path does not establish historical availability or write a P2, P3 or P9 input.
+
 ## Per-symbol coverage before P3 closure
 
 ```bash

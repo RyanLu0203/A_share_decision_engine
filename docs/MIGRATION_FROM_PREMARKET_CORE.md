@@ -64,7 +64,7 @@ These capabilities should be rebuilt against the new architecture:
 
 - provider registry and configuration;
 - full-market incremental ingestion;
-- Parquet/DuckDB/SQLite storage and dataset registry;
+- Parquet/DuckDB analytical storage and the PostgreSQL dataset registry;
 - security master and historical universe;
 - fundamental PIT tables;
 - sector membership history;
@@ -155,7 +155,7 @@ A port is accepted only when new tests pass and the resulting module is smaller,
 |---|---|---|---|
 | M1 PIT semantics | normalization/PIT tests/docs | compact `PITMetadata`, as-of filters and leakage tests | Week 1–2 |
 | M2 Provider patterns | AKShare/Tencent provider, health and failure code | new Tushare/AKShare/BaoStock adapters and fixture tests | Week 2 |
-| M3 Storage safety | policy/lake hardening/manifests | new lake layout, atomic promotion, SQLite registry | Week 1–3 |
+| M3 Storage safety | policy/lake hardening/manifests | new lake layout, atomic promotion, PostgreSQL registry | Week 1–3 |
 | M4 Reference data | symbol/calendar/status work | historical security master and rule tables | Week 2–3 |
 | M5 Risk primitives | portfolio-risk modules | volatility/concentration/correlation calculations | Week 9–10 |
 | M6 Backtest realism | old backtest experiments | new event-driven daily A-share simulator | Week 7 |

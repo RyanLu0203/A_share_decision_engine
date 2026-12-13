@@ -5,6 +5,11 @@ schema-v7 registry tables, plus one backend ownership/schema-fingerprint metadat
 CSMAR remains in the separate `csmar` schema. Immutable analytical Parquet/manifests and
 DuckDB queries are unchanged; this migration grants no source, model or trading authority.
 
+The optional [research warehouse](RESEARCH_WAREHOUSE.md) uses a separate
+`research` schema in the same database. Back up its Bronze, Silver and Gold directories
+alongside the database. `warehouse verify` replays these independent registrations.
+They are outside the 15-table state migration and do not advance operational watermarks.
+
 ## Initialize or migrate
 
 ```bash

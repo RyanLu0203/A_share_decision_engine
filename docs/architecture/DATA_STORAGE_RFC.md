@@ -32,6 +32,13 @@ corrections create separate batches; readers must choose a batch, not sum overla
 Replay checks source identity, normalization, row count and the complete quality summary.
 PostgreSQL NUMERIC preserves decimal values; ingestion refuses values requiring rounding.
 
+The [whole-file intake profile](../CSMAR_POSTGRES.md#offline-file-import) binds deterministic
+TRD_Dalyr CSV parts to a single source SHA-256 in `csmar.daily_file` and
+`csmar.daily_file_part`. Each part with selected A shares references a standard observation
+batch. Parts containing excluded B shares retain their complete original CSV bytes as well.
+File registration, observation writes, exact replay, and file-wide A-share key checks share
+one transaction. These research observations confer no historical availability or P2 status.
+
 This amendment supersedes the PostgreSQL deferral below. Operational schema 7 now has a native
 PostgreSQL backend for all 15 tables, with explicit copy/compare/cutover from legacy SQLite.
 Configuration identities, immutable Parquet manifests, journal IDs and replay contracts remain
@@ -48,6 +55,23 @@ shared production service or protection against the machine owner editing their 
 Read [the operating guide](../CSMAR_POSTGRES.md) for initialization, import and backup.
 CSMAR observations remain research-only: import does not attest publication times, full-market
 coverage, vendor unit definitions, announcement entitlement or the accepted P2 contract.
+
+### Concurrent public research intake
+
+The [public EOD review](../DAILY_DATA_INTAKE.md#public-quote-review) implements a separate
+user-directed fast preview and quality review. Compatible sources run concurrently without
+a CSMAR dependency. Preview is provisional, final selection is independent of arrival order,
+and source-specific gaps, errors, disagreements and field choices remain auditable under a
+versioned policy. Only normalized research observations and their review are retained in
+these local receipts. The formal comparison-only P2 contract below is unchanged. This
+review cannot replace rows in an accepted market dataset or advance a watermark.
+
+The [research warehouse](../RESEARCH_WAREHOUSE.md) archives the canonical review
+as Bronze evidence, projects six research-only Silver tables, and builds a monthly
+Gold valuation table from that version's trading list and reviewed fields. A separate
+PostgreSQL `research` schema registers each manifest after full replay. The existing
+`state` v7 schema and CSMAR tables are unchanged. Availability begins at the recorded
+review time. A failed version is retained, with no cross-run backfill.
 
 ### Existing lake and registry implementation
 

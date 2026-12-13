@@ -2,9 +2,17 @@
 
 面向个人投资研究的 **A 股每日盘前决策引擎**（Daily Premarket Decision Engine）。
 
-本项目不追求毫秒级行情、自动下单或高频因子挖掘，而是把全市场 EOD 数据、隔夜外部市场、公告新闻、市场状态、行业轮动、个股筛选、组合风险和仓位规则组织成一条每天可复现、可解释、可回测的决策链。
+系统将收盘数据、隔夜市场、公告、个股筛选和组合风险汇总为可回放的盘前研究报告。
 
-> 项目输出是研究与决策支持，不是收益保证。MVP 不连接券商，不创建订单，不执行交易。
+> **使用边界**　目前的报告仅供研究。全市场历史覆盖与来源验收尚未完成，预测模型不参与仓位决策。系统不连接券商、不创建订单、不执行交易。
+
+| 从这里开始 | 入口 |
+|---|---|
+| 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
+| 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
+| 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
+| 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
+| 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
 ## Product Goal
 
@@ -52,8 +60,8 @@ Immutable Snapshot + Daily Report
 | Runtime | Python 3.12 + `uv` |
 | Dataframes / ETL | Polars + PyArrow |
 | Analytical storage | Parquet + DuckDB |
-| New persistent SQL storage | PostgreSQL 17; CSMAR source/observation/quality tables implemented |
-| Operational registries | PostgreSQL `state` schema; 15 schema-v7 tables, verified legacy migration and retained backups |
+| Source intake | PostgreSQL 17, `csmar` schema for source captures, observations and quality reports |
+| Operational registries | PostgreSQL `state` schema, 15 operational tables at schema v7 |
 | Validation | Pydantic + explicit data-contract tests |
 | Baseline models | Logistic/Ridge + lazy optional LightGBM challenger |
 | CLI / orchestration | Typer + idempotent jobs + versioned static schedule rendering |
@@ -76,98 +84,107 @@ A_share_decision_engine/
 │   ├── decision/          # regime, rotation, discovery, portfolio, policy
 │   ├── backtest/          # A-share execution constraints and evaluation
 │   ├── reporting/         # snapshots and premarket reports
-│   ├── orchestration/     # EOD/night/premarket jobs
-│   └── interfaces/        # read-only snapshot API and same-origin dashboard
+│   ├── orchestration/     # intake, daily reports, replay and static schedules
+│   └── interfaces/        # intake CLI, read-only API and static dashboard
 ├── configs/
 ├── docs/
 ├── tests/
-├── data/                  # local only; gitignored
-├── artifacts/             # content-addressed local research artifacts; gitignored
-└── apps/                  # separate frontend runtime deferred
+├── scripts/               # CI test scheduling
+├── data/                  # local analytical lake and state locator
+├── artifacts/             # local research artifacts
+└── .local/                # private runtime files and migration backups
 ```
-
-Directories are added only when real code lands. The project deliberately avoids creating dozens of empty modules or copying the old repository wholesale.
 
 ## Data Architecture
 
-新数据 SQL 存储采用 **PostgreSQL，不使用 SQLite**。CSMAR 原始 CSV/API 行、标准化
-日行情及质量摘要保存在 PostgreSQL 的 `csmar` schema 中；支持事务写入、重复导入幂等、
-从原始数据重算并校验数据库记录。参见 [CSMAR + PostgreSQL 本机使用说明](docs/CSMAR_POSTGRES.md)。
+### 先看价格，再查证据
 
-CSMAR 拒绝响应可保留经类型校验的原生数字错误码，通用错误分类保持兼容。
-服务端文本和凭据不会复制到诊断；HTTP、传输及格式错误不从响应内容猜测原生码。
-错误码本身不证明配额或恢复时间，也不会触发自动重试。
+按月研究可以从沪深主板清单开始，再针对个股核对估值、行情、两融、资金流、利率和公告。默认无需 CSMAR、Tushare、DeepSeek、数据库或个人密钥。已有开发环境在原有 `uv sync` 命令中追加 `--extra quotes` 即可。
 
-CSMAR 日风险状态观测可保存为精确 SQL 来源证据和可回放的 Parquet 研究文件。
-回放绑定独立交易日历、COUNT/QUERY 对和真实采集时钟，明确列出填充日期与缺失交易日。
-这类离散观测不替代证券主表，不证明连续法律风险区间，也不推进每日水位或决策日志。
+```bash
+uv sync --locked --python 3.12 --extra quotes --no-editable
+uv run --no-sync ashare-decision intake month 2025-01 --allow-network
+uv run --no-sync ashare-decision intake research 000001.SZ 2025-01-27 --allow-network
+uv run --no-sync ashare-decision intake replay-research RECEIPT_SHA256
+uv run --no-sync ashare-decision intake quote 000001.SZ 2025-01-02 --allow-network
+uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
+```
 
-P1–P11 的可变状态使用 PostgreSQL `state` schema；Parquet/DuckDB 分析读链保持不变。
-已有 SQLite 状态可通过显式命令备份、逐表比对后切换，旧库保留为离线备份。
-CSMAR 的独立核心契约验收现支持固定官方字段单位说明、数值精度、成交量价一致性与
-源查询计数比对；验收结果以私有不可变证据保存，正式 P2 来源资格仍须补齐时间与覆盖证据。
-参见 [CSMAR 数据契约](docs/research/CSMAR_DAILY_SOURCE_CONTRACT.md)。
-独立深交所覆盖核验支持完整自然月日历及单证券停复牌事件的完整分页回放；
-区分休市、未解释的交易日缺失与停牌事件，不以事件列表代替历史全天停牌状态。
-参见 [独立交易日与停牌覆盖契约](docs/research/CSMAR_SESSION_COVERAGE_CONTRACT.md)。
-历史逐日状态候选核验使用 CSMAR 固定六字段投影，交叉复核正常/休市状态与量额，
-不引入复权价格；缺失类型及全天/盘中停牌语义、历史可得性仍单独阻断正式验收。
-参见 [逐日状态契约](docs/research/CSMAR_DAILY_STATE_CONTRACT.md)。
-独立 v2 样本核验按官方交易日检查状态，保留未知休市日；显式核对单日/跨日停牌与
-盘中反例，量额差异及事件重复继续阻断，不改写 v1 或生成正式停牌事件。
-参见 [停复牌样本核验](docs/research/CSMAR_SUSPENSION_SAMPLE_CONTRACT.md)。
-独立来源差异诊断回放完整证据链，定位整元取整现象及无日期事件的内容标识冲突，
-保留精确量额比较和全部验收阻塞，不改写原始数据或去重事件。
-其 v2 契约可用查询响应自带的严格字段字典解决类型证据缺口，保留原检查结论；
-显式重抓命令支持同一历史样本的五次有界查询和来源修订比较。
-参见 [CSMAR 来源差异诊断](docs/research/CSMAR_RECONCILIATION.md)。
-独立升级来源核验支持 `TRDNEW_Dalyr` 未复权行情和 `TSR_Stkstat` 带日期/时间的
-停复牌历史，精确比较同一来源族的量额、排除填充价格，按官方交易时段区分全天与盘中
-停牌。限定样本通过仅为 `SCOPED_SOURCE_VALIDATED`，不改写旧库，不替代全市场/PIT/P2
-及每日模拟运行验收。参见 [升级来源契约](docs/research/CSMAR_TRADING_SOURCE_CONTRACT.md)。
-限定的升级来源可经完整回放发布到 P2 Bronze/Parquet、数据集清单及 PostgreSQL 注册表。
-公告支持将 CSMAR 编号与巨潮官方查询、实际下载的 PDF 哈希交叉匹配后发布规范元数据。
-每日输入准备入口检查 P3 全部十一项输入；缺项时生成明确的停止报告。
-`intake inspect-scope` 可在主表或股票范围缺失时, 用显式样本逐项回放来源并列出行情缺失日期,
-区分数据类存在与单股覆盖; 诊断不授予验收、不改变水位, 也不算正式日报。
-P4/P5 和研究风险计算另有已注册来源的收益适配入口, 根据完整回放的标准化版本选择公开价格变动口径,
-保留独立 schema、来源与策略版本; 原 Tushare 计算入口仍严格限定原来源。此接入不授予来源验收或执行权限。
-证券主表的独立观测版本显式保存来源覆盖截止日, 股票范围构建与 P3 读取拒绝过期或尚未可得的版本。
-重新发布不会延长来源覆盖, 原完整上市历史校验仍为必需; 数据形状和时钟通过不代表来源验收完成。
-独立盘后入口核对限定正常交易样本的未复权行情，并发布带历史锚点和价格核对的复权因子、
-股本市值与明确计算的换手率；当天源数据为空时保留上一验收版本并报告未就绪。
-参见 [每日数据接入与验收入口](docs/DAILY_DATA_INTAKE.md)。
-已核验的两份巨潮银行原始利润表另有离线标准化入口, 将人民币百万元按固定字典换算为
-六条规范财务记录并发布不可变 Silver 与可读核验报告。原始报表数与指标数分别保留,
-更正记录完整性、正式来源验收和每日决策仍单独阻断, 不将六条指标登记成六条原始数据。
-已核读公告还可通过独立的来源复核入口保存闭合查询、完整文件和逐份报表对应关系,
-并在明确决策时点离线检查证据完整性及未决阻塞。该入口保留真实归档时钟,
-不将文件哈希或人工声明自动当作完整来源验收, 也不修改既有数据和账户。
-独立注册入口会将两份原始报表的接收量与六条指标的数据集行数分别写入状态库,
-并对 SQL、原始来源、规范数据及注册凭据做完整回放, 保留来源验收未完成的状态。
-另有显式完整 PDF 归档和离线重放命令, 将两份原文的字节哈希、大小与重新解析的表格证据绑定,
-分别保留原始观察与实际归档时间; 此项不替代更正覆盖、正式来源验收或每日决策。
-历史章节中提到的 SQLite 事务/表契约仍作为离线兼容规范；默认运行后端已改为 PostgreSQL。
-参见 [状态库迁移和恢复说明](docs/STATE_POSTGRES.md)。
+- `month` 逐日核对两份交易日历，再并发取月末股票状态和估值。主板 CSV 按代码排序，保留每个数值的来源。可选 `--with-tushare` 补充第二份估值和换手率。股票清单仍需筛除风险警示、流动性和预算不合格的标的。
+- `research` 按数据类别显示首个有效预览。最终逐项补齐数值、隔离冲突和列出各来源的失败。适合核对候选股，尚未计算 V/P 或 EV/EBITDA。
+- `quote` 只查日线。腾讯证券、新浪财经、东方财富和 BaoStock 并发查询。未确认单位的成交量与成交额不参与补全。
+
+终端依次输出来源计划、可用时的临时结果和最终核对记录。打开 `FINAL` 行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。查询结束后若退出码为 2，请查看缺项、冲突或失败。[数据口径与来源说明](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research)列出了各字段的使用限制。
+
+### 研究数据入库和时点查询
+
+本机已初始化 PostgreSQL 并安装 `lakehouse` 和 `postgres` 扩展后，可直接导入已有收据。此过程不访问外部数据源。新采集可在上述三个采集命令中追加 `--store`，保留正式收据并登记研究版本。
+
+```bash
+uv run --no-sync ashare-decision warehouse sync
+uv run --no-sync ashare-decision warehouse verify
+uv run --no-sync ashare-decision warehouse read monthly_values \
+  --kind month --scope 2026-11 --board main --as-of 2026-12-13T16:32:00+08:00 --limit 5
+```
+
+按实际采集情况替换示例中的月份和截止时钟。PostgreSQL 的 `research` 模式登记版本，Bronze 归档已核验收据，Silver 保存来源、交易状态、指标、日历、公告和质量记录，Gold 按月生成估值宽表。DuckDB 只查询指定时点可用的完整版本。详见[历史财报、公司行动、增量同步与故障恢复](docs/RESEARCH_WAREHOUSE.md)。
+
+### 本地存储与可选文件导入
+
+PostgreSQL 17 的 `csmar` 保存原始采集、标准化观测和质量报告，`state` 登记运行、数据集版本、水位和日报。不可变 Parquet 与校验清单保存分析数据，DuckDB 按指定版本查询。受限原始数据、凭据、数据库和本机产物均留在 Git 之外。
+
+本机已有带 `Markettype` 的 CSMAR 日行情 CSV 时，可以直接用 [`csmar import-file`](docs/CSMAR_POSTGRES.md#offline-file-import)。导入和回放都无需供应商登录。摘要列出沪深 A 股行数、排除的 B 股行数、证券数及交易日期数。
+
+```text
+TRD_Dalyr.csv → 分块核对代码和市场 → PostgreSQL 整文件登记、原始证据与 A 股行情
+                                        ↓
+                          重建原文件 SHA-256、复算行情、跨块查重
+                               ├─ 失败 → 回滚本次写入
+                               └─ 通过 → 提交研究观测，保留首次采集时间
+```
+
+进入选股前，还需核验历史证券范围、独立交易日历、停复牌、复权及当时可得时间。文件回放成功只证明接入链路一致，不会自动发布正式行情版本或推进日报水位。
+
+### 数据接入与验收边界
+
+| 任务 | 核验内容与限制 |
+|---|---|
+| [CSMAR 本机导入](docs/CSMAR_POSTGRES.md) · [核心数据契约](docs/research/CSMAR_DAILY_SOURCE_CONTRACT.md) | 事务导入可幂等重放。检查字段、单位、精度、量价与查询计数。拒绝响应可保留经校验的数字错误码。诊断不记录服务端文本和凭据，不推断配额或恢复时间，也不触发自动重试。 |
+| [交易日覆盖](docs/research/CSMAR_SESSION_COVERAGE_CONTRACT.md) · [逐日状态](docs/research/CSMAR_DAILY_STATE_CONTRACT.md) · [停复牌样本](docs/research/CSMAR_SUSPENSION_SAMPLE_CONTRACT.md) | 区分休市、漏报、全天停牌和盘中停牌。事件页不能证明历史上每个交易日的状态，样本核验也不生成正式停牌记录。 |
+| [差异诊断](docs/research/CSMAR_RECONCILIATION.md) · [升级来源](docs/research/CSMAR_TRADING_SOURCE_CONTRACT.md) | 保留量额差异与重复事件。新版按交易时段核对 `TRDNEW_Dalyr` 与 `TSR_Stkstat`。限定样本通过仅为 `SCOPED_SOURCE_VALIDATED`，不能外推到全市场或历史可得性。 |
+| [行情、因子与指标](docs/DAILY_DATA_INTAKE.md#observed-factors-capitalization-and-daily-refresh) · [价格变动](docs/DAILY_DATA_INTAKE.md#observed-public-price-changes) | 仅发布已回放的限定来源。原 Tushare 与公开来源分别绑定数据版本和收益口径。当日无数据则保留上一验收版本并报告未就绪。 |
+| [公告匹配](docs/DAILY_DATA_INTAKE.md#matched-official-announcements) · [原始财报](docs/DAILY_DATA_INTAKE.md#public-financial-table-source-evidence) | 对照 CSMAR 编号、巨潮查询和 PDF 哈希。原始文件、归档时间、复核记录及规范财务指标分别登记。银行样本的两份原表对应六条指标，不能据此认定更正覆盖完整。 |
+
+先用 `intake inspect-scope` 按证券核查缺口。它不改变水位或生成日报。`intake prepare` 要求 P3 的十一项来源和可复核的预期证券集，缺项时输出停止报告。证券主表另有[观测覆盖截止日](docs/DAILY_DATA_INTAKE.md#source-observed-security-master-history)，重新发布不能延长覆盖。
+
+### 诊股数据扩展顺序
+
+| 研究问题 | 保留的输入 | 下一步需要补齐 |
+|---|---|---|
+| 当天哪些股票可选 | 证券主表、交易日历、风险状态与停复牌 | 按历史日期还原应有证券，逐只解释缺失，区分停牌和漏报 |
+| 价格是否合理 | 原始报表、行业归属、公司行动与估值指标 | 按公告及更正时间选取财务版本，统一股本、市值和行业比较口径 |
+| 何时进入观察名单 | 未复权量价、复权因子与换手 | 核对除权和成交单位。主动买卖量、盘口等需独立数据，不能从日线成交量推断 |
+| 宏观和新闻是否改变判断 | 公告证据、可选 DeepSeek 文本提取 | 另存宏观首发值与修订、新闻原文引用、发布时间和情绪证据，单独检验增量价值 |
+
+当前[决策快照](src/ashare_decision_engine/data/decision_snapshot.py)固定使用十一项输入。中美利率已保存在独立研究表，宏观、外盘和一般新闻的正式输入仍仅在[数据集定义](src/ashare_decision_engine/data/contracts.py)中预留。
+
+### Analytical data flow
 
 ```text
 provider payloads
     ↓
 bronze/raw          append-only, source-preserving
     ↓
-silver/normalized  canonical schema + PIT timestamps + dedup + reconciliation
+silver/normalized   canonical schema + PIT timestamps + dedup + reconciliation
     ↓
-gold/features      versioned features, scores, labels and model outputs
+P3 snapshot         eleven verified inputs at one decision time
     ↓
-snapshots          immutable as-of decision bundle + manifest + checksums
+P4 → P5 → risk → P8  deterministic rules, independent of forecast research
     ↓
-reports             daily Markdown/JSON/HTML output
+P9 reports          immutable JSON/Markdown bundle + manifest + checksums
 ```
 
-- Parquet stores analytical tables.
-- DuckDB performs cross-sectional queries, transforms, feature computation and backtest reads.
-- PostgreSQL stores job runs, watermarks, dataset versions, portfolio state, watchlists, manual annotations and decision logs.
-- No raw paid-provider payload, credentials, local database or full data lake is committed to GitHub.
+### P1 reference data
 
 The P1 reference-data layer now defines canonical, PIT-safe security-master, trading-calendar
 and industry-taxonomy records. Reference validity intervals are half-open
@@ -210,10 +227,10 @@ first offline acquisition slice now adds a fixture-tested Tushare financial-stat
 an externally pinned canonical metric dictionary, an original-only normalizer, profile
 completeness checks and exact Bronze-to-Silver replay evidence. The offline P3 event slice now
 also defines `corporate_action_pit.v1` and `announcement_document_metadata.v1`, pure PIT
-resolvers, and typed immutable Silver publish/load with registered-domain replay. Live event
-adapters, credentials/entitlements and validated historical coverage remain future work.
+resolvers, and typed immutable Silver publish/load with registered-domain replay. Broader live event coverage,
+provider entitlements and historical completeness still require validation.
 
-The implemented provider boundary is offline and fixture-tested. Injected-client adapters
+The Tushare, AKShare and BaoStock fixture tests use injected clients. These adapters
 currently cover the Tushare trading calendar for SSE/SZSE, the BaoStock trading calendar for
 SSE, AKShare/BaoStock current-identity observations, and BaoStock unadjusted SSE/SZSE daily
 bars solely for comparison with the Tushare primary. They also cover the Tushare
@@ -225,7 +242,9 @@ resolved request, deterministic request fingerprint, exact source columns and
 observed-versus-declared-empty header evidence; an empty `suspend_d` result is valid only
 through that explicit projection contract.
 
-P2 now has strict, frozen canonical contracts for unadjusted daily bars, daily indicators,
+### P2 market data and reconciliation
+
+P2 has strict, frozen canonical contracts for unadjusted daily bars, daily indicators,
 adjustment factors and three-state suspension/resumption events; a manifest-attested,
 decision-time-safe daily completeness gate; and offline, fixture-tested Tushare adapters and
 normalizers for all four projections. The current gate proves SSE/SZSE coverage and reports
@@ -235,7 +254,7 @@ partition-manifest contracts pin units, keys, PIT fields, structured source-run 
 quality-report references, normalized batch content, empty datasets and removed partitions.
 The local promotion path now verifies exact quality and expected-universe artifacts,
 materializes immutable monthly Silver Parquet, publishes a complete parent-linked commit last,
-atomically compare-and-swaps the SQLite watermark, and replays every manifest-referenced
+atomically compare-and-swaps the PostgreSQL state watermark, and replays every manifest-referenced
 Bronze and Silver byte offline. Each provider result is stored as canonical JSON in an
 immutable run directory;
 its request, source header/schema, observation time, rows, byte size and hashes are bound to the
@@ -257,7 +276,7 @@ secondary coverage is AMBER, and a substantive field mismatch is RED. Duplicate,
 wrong-provider, out-of-scope or PIT-invalid secondary rows are invalid evidence and fail closed
 before a report can be promoted. Both exact Bronze results are replayed into a content-addressed
 `market-reconciliation.v1` artifact. Comparison batches use `partitioned-batch-manifest.v3`;
-materialization, commit, schema-v6 registration and complete historical replay all reload the
+materialization, commit, registration and complete historical replay all reload the
 artifact, rerun both normalizers and the reconciliation policy, and require the accepted Arrow
 table to equal the Tushare primary exactly. RED fails before artifact or batch publication.
 The existing `BatchManifest v2` path remains unchanged for non-reconciled batches and retains
@@ -275,7 +294,7 @@ replays the frozen normalizer and exact scope, and requires structural equality 
 declared failure. Only a narrow allowlist of domain failure classes is persisted; raw
 exception text, tracebacks and provider-native values are neither stored nor hashed.
 Successful normalization and unexpected/system exceptions create no failure artifact. A
-schema-v6 registry API verifies the exact artifact and Bronze replay before entering SQLite,
+registry API verifies the exact artifact and Bronze replay before opening a PostgreSQL transaction,
 then atomically changes the primary run from `RUNNING` to `FAILED` and inserts its exact
 failure reference. Exact retries are idempotent, supporting runs must already be exact
 `SUCCESS` records, and this failure path never creates `dataset_versions` or advances a
@@ -320,6 +339,8 @@ measure derived from factor-adjusted closes, not an execution price; independent
 reconciliation, Gold publication, a persistent DuckDB database and live-provider validation
 remain unimplemented.
 
+### P3 industry, financial and event history
+
 The implemented `industry_membership_history.v1` boundary accepts only source-backed
 `historical_effective_interval` evidence. Its natural key is
 `(symbol, taxonomy, taxonomy_version, level, effective_from)`; intervals are half-open, and
@@ -340,8 +361,8 @@ admission now replays a complete CITIC 2.0 tree, security-specific implementatio
 history and complete annual corroboration; its explicit source version is separate from
 CITIC 2024. Publication/availability uses the actual observed response bound, never guessed
 historical timestamps. See [daily source intake](docs/DAILY_DATA_INTAKE.md). Whole-market
-and historical-publication acceptance remain open. Neither are provider fallback/fusion,
-or multi-revision correction/tombstone selection for membership. Cross-dataset history is now
+and historical-publication acceptance remain open. Provider fusion, automatic fallback and
+selection across corrected or withdrawn membership records also remain open. Cross-dataset history is now
 closed by the decision-input snapshot described below; that binding does not turn fixture data
 into accepted provider coverage.
 
@@ -459,6 +480,11 @@ offline slice still has no validated real credentials, Tushare points/entitlemen
 history coverage, no source-backed corrected-statement revision chain, and no large-scale
 fundamental partitioning.
 
+The bounded CNINFO disclosure adapter uses the exact A-share issuer ID returned by the
+official lookup. Both legacy `gssz` IDs and ten-digit numeric IDs are supported; the ID is
+never constructed from a ticker. Ambiguous matches and malformed IDs stop before querying
+disclosures. Supporting an issuer ID does not attest its historical disclosure coverage.
+
 The offline event boundary stores source state, not trading instructions. Corporate actions
 are atomic, source-backed revision snapshots for ordinary A shares: corrections become new
 immutable revisions, and an as-of query switches the entire snapshot only after both its
@@ -477,7 +503,9 @@ adjustment-factor reconciliation, execution eligibility, tax/cash treatment or a
 mutation. See the
 [`A-share Event Source Contract`](docs/research/A_SHARE_EVENT_SOURCE_CONTRACT.md).
 
-`decision-input-snapshot.v1` now closes the historical input boundary without containing a
+### Decision input snapshot
+
+`decision-input-snapshot.v1` closes the historical input boundary without containing a
 score, forecast, policy action or portfolio mutation. It requires exactly eleven replay roots:
 security master, trading calendar, the four P2 market heads (daily bar, daily indicator,
 adjustment factor and suspension), industry taxonomy and membership, fundamentals, corporate
@@ -528,10 +556,10 @@ weights or orders.
 
 ## Decision Policy
 
-The first production-capable policy is a hybrid system:
+P8 currently uses deterministic rules. Forecast and event research have separate acceptance gates.
 
 - **Rule-based**：tradability filters, market-regime exposure bands, risk vetoes, single-stock/sector caps, action mapping and invalidation rules.
-- **Statistical / ML**：cross-sectional ranking, calibrated return/downside probabilities and model ensembling.
+- **Statistical / ML**　P7 studies ranking and calibrated return/downside probabilities. Its outputs are disabled for P8.
 - **LLM-assisted only**：announcement/news extraction, evidence summarization, catalyst/risk tagging and human-readable explanation. LLM output cannot directly set target weights.
 
 See [Decision Policy RFC](docs/architecture/DECISION_POLICY_RFC.md).
@@ -566,34 +594,49 @@ Complex deep learning, reinforcement learning, real-time streaming, broker integ
 11. **P10 News/LLM Evidence**：timestamped extraction and evidence cards without decision authority.
 12. **P11 API/UI**：read-only FastAPI and compact dashboard after the pipeline is stable.
 
-The detailed 10–12 week plan and acceptance criteria are in [Project Plan](docs/PROJECT_PLAN.md).
+The [project plan](docs/PROJECT_PLAN.md) separates the 12-week engineering schedule from
+subsequent paper-run acceptance.
 
 ## Local Bootstrap
 
-```bash
-# Python 3.12
-# Install PostgreSQL 17 first (macOS: brew install postgresql@17).
-uv sync --locked --extra dev --extra lakehouse --extra etl --extra events --extra api --extra postgres --no-editable
+在仓库根目录使用 Python 3.12、`uv` 和 PostgreSQL 17。macOS 可用 `brew install postgresql@17` 安装数据库。以下命令适用于**新工作区**，无需登录数据供应商。
 
+```bash
+uv sync --locked --extra dev --extra lakehouse --extra etl --extra events --extra api --extra postgres --no-editable
 uv run --no-sync ashare-decision init-local
 uv run --no-sync ashare-decision doctor
 uv run --no-sync ashare-decision runtime-check
-uv run --no-sync ashare-decision daily-run --request path/to/daily-request.json
-uv run --no-sync ashare-decision replay-run \
-  --manifest-path snapshots/.../manifest.json \
-  --manifest-sha256 <sha256>
-uv run --no-sync ashare-decision daily-schedule --eod-trigger-date 2026-09-03
-uv run --no-sync ruff check .
-uv run --no-sync mypy src
-uv run --no-sync python scripts/ci_test_shards.py --family core --shard 0 --shards 1 -- \
-  --cov=ashare_decision_engine --cov-report=term-missing --cov-fail-under=75
 ```
 
-The rules-only package is intentionally import-safe without ML extras. To develop or run the P7
-Logistic/Ridge/LightGBM research adapters, sync the pinned optional runtime explicitly:
+`init-local` 创建本机目录、启动项目 PostgreSQL 并初始化状态库。已有环境重启数据库可运行 `uv run --no-sync ashare-decision csmar start-db`。`doctor` 检查配置、路径和表结构。新环境应显示 `READY_FOR_P1`、`state.backend=postgresql` 和 schema 7。
+
+**旧库迁移**　已有 SQLite 工作区按[状态库操作指南](docs/STATE_POSTGRES.md)停写、备份并逐表比对后再显式切换。保留离线备份。配置中的 `storage.state_db` 仍沿用 `.sqlite3` 后缀，切换后文件内容是私有 PostgreSQL 定位信息。连接失败时系统停止，不自动切回旧库。
+
+### Daily reports and replay
+
+先按[每日接入指南](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report)准备完整 P3 引用。日报另需 P8 持仓证据和符合运行时钟的 P9 请求。`daily-run` 读取已发布的本机输入，不负责联网采集。用实际日报请求路径替换下例占位符，回放时逐字使用输出中的 `manifest.path` 和 `manifest.sha256`。
 
 ```bash
-uv sync --locked --extra dev --extra lakehouse --extra etl --extra ml --extra events --extra api --extra postgres --no-editable
+uv run --no-sync ashare-decision daily-run --request "PATH_TO_DAILY_REQUEST.json"
+uv run --no-sync ashare-decision replay-run \
+  --manifest-path "MANIFEST_PATH_RELATIVE_TO_DATA_ROOT" \
+  --manifest-sha256 "MANIFEST_SHA256"
+```
+
+`uv run --no-sync ashare-decision daily-schedule --eod-trigger-date 2026-09-03` 仅显示示例日期的调度窗口，不安装定时任务。
+
+### Development checks
+
+The rules-only CLI runs without ML extras. The full regression suite includes the P7
+Logistic/Ridge/LightGBM research adapters. On macOS install OpenMP with `brew install libomp`
+before running the native LightGBM tests. Reinstall the non-editable package after source
+changes so the CLI runs the updated build.
+
+```bash
+uv sync --locked --extra dev --extra lakehouse --extra etl --extra ml --extra events --extra api --extra postgres --no-editable --reinstall-package ashare-decision-engine
+uv run --no-sync ashare-decision csmar start-db
+uv run --no-sync ruff check .
+uv run --no-sync mypy src
 uv run --no-sync pytest -n 4 --dist worksteal --cov=ashare_decision_engine --cov-report=term-missing --cov-fail-under=75
 ```
 
@@ -606,25 +649,7 @@ Core tests whose names mention forecasts remain included. CLI network-opt-in tes
 both plain and colored terminal errors, compare their unstyled messages, and reject access
 before private source setup in either mode.
 
-The bounded CNINFO disclosure adapter uses the exact A-share issuer ID returned by the
-official lookup. Both legacy `gssz` IDs and ten-digit numeric IDs are supported; the ID is
-never constructed from a ticker. Ambiguous matches and malformed IDs stop before querying
-disclosures. Supporting an issuer ID does not attest its historical disclosure coverage.
-
-The macOS LightGBM wheel also requires the OpenMP runtime. Install it once with
-`brew install libomp` before running the native LightGBM round-trip or the complete quality
-gate. Linux CI obtains the required runtime through its platform wheel.
-
-`init-local` creates validated, gitignored runtime paths and initializes the
-versioned PostgreSQL operational registry (existing SQLite requires explicit migration).
-`doctor` reports the backend and performs a local, zero-provider-network readiness
-check and reports `READY_FOR_P1` only when configuration, paths and state schema are valid.
-The non-editable sync makes the console entry point independently importable. After changing
-packaged source, rebuild that installed entry point before CLI testing with:
-
-```bash
-uv sync --locked --extra dev --extra lakehouse --extra etl --extra ml --extra events --extra api --extra postgres --no-editable --reinstall-package ashare-decision-engine
-```
+### Runtime diagnostics
 
 `runtime-check` provides a read-only, metadata-only readiness report with exit 0/2 and fixed
 diagnostic codes. The local API exposes process liveness at `/api/health` and readiness at
@@ -639,72 +664,11 @@ See [Migration Plan](docs/MIGRATION_FROM_PREMARKET_CORE.md).
 
 ## Current Status
 
-**P1 Reference Data — contract and local storage slice implemented; live acceptance remains
-open.** The repository now has effective-dated security-master history and PIT-safe
-legal-universe queries, natural-day calendar validation and primary/fallback reconciliation,
-effective-dated taxonomy nodes, injected-client adapters plus strict normalizers for the
-accepted Tushare, BaoStock and AKShare projections, and immutable Silver publication with
-manifest verification and transactional SQLite registration. Calendar acquisition is
-currently limited to Tushare SSE/SZSE and BaoStock SSE; BSE has no accepted source and fails
-closed. Current-only identity rows remain ineligible for historical-universe construction.
-
-**P2 Market Data Lake — contracts and offline provider slices implemented, not
-production-ready.** Strict canonical market records, the primary-provider daily completeness
-gate, Tushare `daily`, `daily_basic`, `adj_factor` and `suspend_d` adapters/normalizers,
-explicit Arrow storage schemas, logical content hashes and recursively checked JSON manifest
-graphs are covered by synthetic or fixture-based offline tests. Expected-universe evidence is
-rebuilt from hash-pinned security-master and calendar manifests; current BSE coverage remains
-explicitly degraded. Real endpoints, credentials, Tushare points/entitlements and historical
-coverage have not been validated. The implemented APPEND/UPSERT path binds each accepted batch
-to its canonical row-content hash, writes and re-reads exact Parquet bytes, verifies quality
-and universe evidence, traverses complete parent history, and registers the resulting head
-with transactional SQLite compare-and-swap semantics. Bronze lineage is now byte-verified:
-immutable canonical provider-result payloads and their exact request,
-source-schema, header, timestamp, count, size and checksum bindings are replayed for every
-historical batch owner. For the four supported Tushare projections, immutable primary-only
-profiles now close the derivation gap: the exact Bronze result is re-normalized, every primary
-row is selected, caller tables are compared exactly, and unknown versions fail closed
-throughout the trusted path. Daily bars additionally implement the frozen comparison-only
-Tushare-primary/BaoStock-secondary v1 profile for offline SSE/SZSE fixtures. It uses fixed
-absolute tolerances (`0.01 CNY` for OHLC/pre-close, `100 shares` for volume and `1,000 CNY`
-for amount), classifies exact/within-tolerance agreement as GREEN, missing secondary coverage
-as AMBER and substantive conflict as RED, and never averages, fills, substitutes or mixes
-BaoStock rows into accepted data. Two exact Bronze inputs, the content-addressed reconciliation
-artifact and `partitioned-batch-manifest.v3` are replayed at materialization, commit,
-registration and historical-read boundaries; RED cannot publish. The existing v2 batch path
-is unchanged. Full-universe daily-bar batches also pin and replay an exact
-same-provider suspension batch, then deterministically reproduce the decision-time
-completeness report before publication, materialization, commit, registration and historical
-replay. Deterministic normalizer-domain failures are independently persisted and replayed as
-content-addressed `market-normalization-failure.v1` evidence; they cannot be interpreted as a
-quality report, successful batch or commit, and successful/system-error paths produce no such
-artifact. SQLite schema v6 registers the replayed exact reference in the same transaction as
-the primary `RUNNING → FAILED` transition, idempotently, without touching dataset versions or
-watermarks. Automatic provider selection/fallback, live credentials and endpoint acceptance,
-an accepted BSE calendar, a source-backed official historical market-rule/event corpus and
-its ingestion, automated
-correction/compaction and proven partition-removal tombstones are still pending. The
-effective-dated rule/event contracts, data-driven resolver and immutable reference storage
-exist, but synthetic/fixture coverage is not operational exchange acceptance. No score,
-forecast or recommendation is considered production-ready.
-
-**P3 PIT Fundamentals & Events remains open.** Industry membership has a validated contract,
-resolver and immutable Silver replay path, but no live/licensed adapter or accepted historical
-coverage; its v1 specifically does not select or merge multiple revisions. Fundamentals
-now use the `fundamental_fact_pit.v1` contract, atomic as-of statement resolver and exact-schema
-immutable Silver publish/load with manifest/content verification and registered-domain replay.
-The external `tushare-core.v1` dictionary, injected Tushare three-statement adapter,
-original-only normalizer, profile/caller-supplied-scope completeness checks and exact
-Bronze-to-Silver replay attestation are fixture-tested offline. Real credentials,
-points/entitlements and historical collection coverage are not validated; corrected statements
-still fail closed, and large-scale partitioning remains unimplemented. The offline event slice
-adds `corporate_action_pit.v1` and `announcement_document_metadata.v1` contracts, PIT resolvers,
-typed immutable Silver publication/load and registered-domain replay. It has no live adapter or
-coverage proof, retains no announcement body, performs no LLM extraction or adjustment
-reconciliation, and cannot change cash or holdings. The implemented
-`decision-input-snapshot.v1` now binds and replays the exact P1/P2/P3 input closure and its
-system-as-of selected rows. It does not prove live acquisition or historical population
-coverage and does not make P3 production-ready.
+| Stage | Implemented | Open requirements |
+|---|---|---|
+| [P1 Reference Data](#p1-reference-data) | Historical security master, calendar reconciliation, taxonomy and immutable Silver registration | Calendar adapters cover SSE/SZSE for Tushare and SSE for BaoStock. BSE calendar acceptance remains open. Current identities cannot restore historical membership. |
+| [P2 Market Data Lake](#p2-market-data-and-reconciliation) | Versioned APPEND/UPSERT, Bronze replay, completeness checks, source comparison and transactional PostgreSQL registration | Live provider access and entitlements, BSE, official historical market rules and events, automatic fallback, correction/compaction and verified partition removal remain open. |
+| [P3 PIT Fundamentals & Events](#p3-industry-financial-and-event-history) | Industry intervals, statement bundles, corporate actions, disclosure metadata and a replayable [eleven-source snapshot](#decision-input-snapshot) | Scoped data does not prove historical coverage. Membership revision selection, complete statement correction histories, large-scale statement partitioning and corporate-action reconciliation remain open. |
 
 **P4 Market & Sector Baseline — deterministic research baseline implemented.** The supported
 builder replays one exact P3 snapshot, reopens and byte-semantically compares its four market
@@ -859,7 +823,7 @@ zero-network hash-first load, rebuilds every factory result and requires the P8 
 and all P3-to-P8 identities to match. RED replay must reproduce the same failed stage and
 failure category from immutable inputs; hash-valid failure JSON alone is insufficient.
 
-SQLite schema v7 adds four dedicated control-plane tables: `daily_runs`,
+The PostgreSQL `state` schema tracks daily operations in `daily_runs`,
 `daily_job_attempts`, `daily_decision_registry` and `paper_decision_reviews`. The report always
 retains all eight stage summaries, while `daily_job_attempts` contains only stages that were
 actually attempted; skipped, disabled, deferred and blocked stages do not receive invented
@@ -915,21 +879,21 @@ documents and unsupported media produce explicit statuses, not synthetic neutral
 
 ```bash
 # All paths below are user-supplied examples; SHA values must be real retained artifact hashes.
-uv run ashare-decision event-source \
-  --snapshot-path <exact-pinned-p3-path> --snapshot-sha256 <p3-sha256> \
-  --document-id <pinned-document-id> --body-file <local-original-file> \
-  --retention-reference <your-retention-evidence-reference>
+uv run --no-sync ashare-decision event-source \
+  --snapshot-path "EXACT_PINNED_P3_PATH" --snapshot-sha256 "P3_SHA256" \
+  --document-id "PINNED_DOCUMENT_ID" --body-file "LOCAL_ORIGINAL_FILE" \
+  --retention-reference "YOUR_RETENTION_EVIDENCE_REFERENCE"
 
 # Use the exact EXTRACTION_PROMPT constant from data/event_evidence.py for external extraction.
 # prompt-file contains those exact UTF-8 bytes, with no appended newline.
-uv run ashare-decision event-extraction \
-  --source-path <returned-source-path> --source-sha256 <returned-source-sha256> \
-  --response-file <external-response.json> --prompt-file <exact-prompt.txt> \
-  --model <model-version> --generated-at <timezone-aware-ISO-time>
+uv run --no-sync ashare-decision event-extraction \
+  --source-path "RETURNED_SOURCE_PATH" --source-sha256 "RETURNED_SOURCE_SHA256" \
+  --response-file "EXTERNAL_RESPONSE.JSON" --prompt-file "EXACT_PROMPT.TXT" \
+  --model "MODEL_VERSION" --generated-at "TIMEZONE_AWARE_ISO_TIME"
 
-uv run ashare-decision event-evidence --request <local-request.json>
-uv run ashare-decision replay-event-evidence \
-  --manifest-path <returned-bundle-path> --manifest-sha256 <returned-bundle-sha256>
+uv run --no-sync ashare-decision event-evidence --request "LOCAL_REQUEST.JSON"
+uv run --no-sync ashare-decision replay-event-evidence \
+  --manifest-path "RETURNED_BUNDLE_PATH" --manifest-sha256 "RETURNED_BUNDLE_SHA256"
 ```
 
 An `event-evidence-request.v1` JSON contains `decision_time`, `decision_snapshot: {path, sha256}`,
@@ -965,7 +929,7 @@ displayed as P3 relationships, not silently resolved into a final investment con
 
 **P11 API/UI — local read-only snapshot browser.**
 
-Run `uv run ashare-decision serve` and open `http://127.0.0.1:8765`. Market, Sector, Candidates,
+Run `uv run --no-sync ashare-decision serve` and open `http://127.0.0.1:8765`. Market, Sector, Candidates,
 Portfolio and History render only persisted P9 reports, with explicit snapshot clocks, warnings
 and research-only status. The UI contains no provider/model calls, strategy recalculation,
 order controls or invented demo records. GET routes validate stored hashes and identities; this

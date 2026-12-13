@@ -11,10 +11,11 @@ import re
 import time
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 BASE = "https://data.csmar.com/api/"
 FIELDS = ("Stkcd", "Trddt", "Opnprc", "Hiprc", "Loprc", "Clsprc", "Dnshrtrd", "Dnvaltrd")
@@ -36,6 +37,8 @@ class CsmarError(ValueError):
 def download_unit_manual() -> bytes:
     """Fixed public vendor document; no API credential is sent to the file host."""
     import hashlib
+
+    import httpx
 
     from ashare_decision_engine.data.csmar_contract import MANUAL_SHA256, MANUAL_URL
 
@@ -83,6 +86,8 @@ class CsmarClient:
         self._transport = transport
 
     def _call(self, endpoint: str, body: Mapping[str, object] | None = None) -> Any:
+        import httpx
+
         headers = {"Content-Type": "application/json", "Lang": "0", "belong": "0"}
         if self._token:
             headers["Token"] = self._token

@@ -11,10 +11,11 @@ import json
 import os
 import stat
 import tempfile
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Final, Never, cast
+from typing import BinaryIO, Final, Never, cast
 from zoneinfo import ZoneInfo
 
 from ashare_decision_engine.data.decision_snapshot import (
@@ -116,6 +117,15 @@ def resolve_snapshot_candidate(root: Path, reference: ManifestRef) -> Path:
 def read_regular_file_without_symlinks(path: Path) -> tuple[Path, bytes]:
     """Read one regular file through a no-follow descriptor."""
 
+    with open_regular_file_without_symlinks(path) as handle:
+        payload = handle.read()
+    return path.absolute().resolve(strict=True), payload
+
+
+@contextmanager
+def open_regular_file_without_symlinks(path: Path) -> Iterator[BinaryIO]:
+    """Stream a regular file using the same path and descriptor checks as snapshot reads."""
+
     supplied = path.absolute()
     _require_existing_path_without_symlinks(supplied)
     try:
@@ -142,11 +152,10 @@ def read_regular_file_without_symlinks(path: Path) -> tuple[Path, bytes]:
             )
         with os.fdopen(descriptor, "rb") as handle:
             descriptor = -1
-            payload = handle.read()
+            yield handle
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-    return supplied.resolve(strict=True), payload
 
 
 def publish_immutable_bytes(*, root: Path, target: Path, payload: bytes) -> bool:

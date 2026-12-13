@@ -106,7 +106,6 @@ all = [
     { name = "ruff" },
     { name = "scikit-learn" },
     { name = "scipy" },
-    { name = "tenacity" },
     { name = "tushare" },
     { name = "types-pyyaml" },
     { name = "uvicorn" },
@@ -123,8 +122,8 @@ data = [
     { name = "httpx" },
     { name = "pandas" },
     { name = "polars" },
+    { name = "psycopg", extra = ["binary"] },
     { name = "pyarrow" },
-    { name = "tenacity" },
     { name = "tushare" },
 ]
 dev = [
@@ -160,25 +159,31 @@ providers = [
     { name = "baostock" },
     { name = "httpx" },
     { name = "pandas" },
-    { name = "tenacity" },
     { name = "tushare" },
+]
+quotes = [
+    { name = "akshare" },
+    { name = "baostock" },
+    { name = "httpx" },
+    { name = "pandas" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "akshare", marker = "extra == 'providers'", specifier = ">=1.18,<2" },
+    { name = "akshare", marker = "extra == 'quotes'", specifier = ">=1.18,<2" },
     { name = "ashare-decision-engine", extras = ["data", "ml", "api", "events", "dev", "postgres"], marker = "extra == 'all'" },
-    { name = "ashare-decision-engine", extras = ["etl", "lakehouse", "providers"], marker = "extra == 'data'" },
-    { name = "baostock", marker = "extra == 'providers'", specifier = ">=0.8,<1" },
+    { name = "ashare-decision-engine", extras = ["etl", "lakehouse", "postgres", "providers"], marker = "extra == 'data'" },
+    { name = "ashare-decision-engine", extras = ["quotes"], marker = "extra == 'providers'" },
+    { name = "baostock", marker = "extra == 'quotes'", specifier = ">=0.8,<1" },
     { name = "duckdb", marker = "extra == 'lakehouse'", specifier = ">=1.2,<2" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.116,<1" },
     { name = "httpx", marker = "extra == 'api'", specifier = ">=0.28,<1" },
     { name = "httpx", marker = "extra == 'events'", specifier = ">=0.28,<1" },
-    { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.28,<1" },
+    { name = "httpx", marker = "extra == 'quotes'", specifier = ">=0.28,<1" },
     { name = "joblib", marker = "extra == 'ml'", specifier = ">=1.4,<2" },
     { name = "lightgbm", marker = "extra == 'ml'", specifier = ">=4.5,<5" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15,<2" },
-    { name = "pandas", marker = "extra == 'providers'", specifier = ">=2.2,<3" },
+    { name = "pandas", marker = "extra == 'quotes'", specifier = ">=2.2,<3" },
     { name = "polars", marker = "extra == 'etl'", specifier = ">=1.20,<2" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
     { name = "pyarrow", marker = "extra == 'lakehouse'", specifier = ">=18,<22" },
@@ -193,13 +198,12 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.6,<2" },
     { name = "scipy", marker = "extra == 'ml'", specifier = ">=1.15,<2" },
     { name = "structlog", specifier = ">=25.1,<26" },
-    { name = "tenacity", marker = "extra == 'providers'", specifier = ">=9,<10" },
     { name = "tushare", marker = "extra == 'providers'", specifier = ">=1.4,<2" },
     { name = "typer", specifier = ">=0.15,<1" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0,<7" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.35,<1" },
 ]
-provides-extras = ["postgres", "lakehouse", "etl", "providers", "data", "ml", "api", "events", "dev", "all"]
+provides-extras = ["postgres", "lakehouse", "etl", "quotes", "providers", "data", "ml", "api", "events", "dev", "all"]
 
 [[package]]
 name = "baostock"
@@ -1919,15 +1923,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/46/58/8c37dea7bbf769b20d58e7ace7e5edfe65b849442b00ffcdd56be88697c6/tabulate-0.10.0.tar.gz", hash = "sha256:e2cfde8f79420f6deeffdeda9aaec3b6bc5abce947655d17ac662b126e48a60d", size = 91754, upload-time = "2026-03-04T18:55:34.402Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl", hash = "sha256:f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3", size = 39814, upload-time = "2026-03-04T18:55:31.284Z" },
-]
-
-[[package]]
-name = "tenacity"
-version = "9.1.4"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/47/c6/ee486fd809e357697ee8a44d3d69222b344920433d3b6666ccd9b374630c/tenacity-9.1.4.tar.gz", hash = "sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a", size = 49413, upload-time = "2026-02-07T10:45:33.841Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/c1/eb8f9debc45d3b7918a32ab756658a0904732f75e555402972246b0b8e71/tenacity-9.1.4-py3-none-any.whl", hash = "sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55", size = 28926, upload-time = "2026-02-07T10:45:32.24Z" },
 ]
 
 [[package]]

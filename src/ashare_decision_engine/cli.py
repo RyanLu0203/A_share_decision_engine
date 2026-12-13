@@ -15,6 +15,7 @@ from ashare_decision_engine import __version__
 from ashare_decision_engine.config import load_settings
 from ashare_decision_engine.interfaces.csmar_cli import app as csmar_app
 from ashare_decision_engine.interfaces.daily_intake_cli import app as intake_app
+from ashare_decision_engine.interfaces.warehouse_cli import app as warehouse_app
 from ashare_decision_engine.orchestration.scheduler import render_daily_schedule
 from ashare_decision_engine.storage import LakeLayout
 from ashare_decision_engine.storage.catalog import (
@@ -41,6 +42,7 @@ app = typer.Typer(
 ConfigOption = Annotated[Path, typer.Option(help="Project YAML path.")]
 app.add_typer(csmar_app, name="csmar")
 app.add_typer(intake_app, name="intake")
+app.add_typer(warehouse_app, name="warehouse")
 RootOption = Annotated[Path | None, typer.Option(help="Repository root override.")]
 RequestOption = Annotated[Path, typer.Option(help="Strict request JSON path.")]
 

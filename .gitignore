@@ -30,12 +30,20 @@ venv/
 /.local/
 *.parquet
 *.duckdb
+*.duckdb.wal
 *.db
 *.db-*
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
+*.dump
+*.pgdump
 
 # Provider payloads / model artifacts
+TRD_Dalyr*.csv
+TRD_Dalyr*.zip
+/imports/
 /raw/
 /bronze/
 /silver/

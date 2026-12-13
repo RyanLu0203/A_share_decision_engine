@@ -3,7 +3,74 @@
 New CSMAR durable data uses PostgreSQL 17, **not SQLite**. This is the research-intake stage;
 the daily engine's operational PostgreSQL migration is documented in [state operations](STATE_POSTGRES.md).
 
-## Setup and local login
+## Offline file import
+
+For a fresh, import-only checkout with Python 3.12, `uv` and PostgreSQL 17, install
+`uv sync --locked --python 3.12 --extra postgres --no-editable`. If you already installed the
+full development environment, keep it. Both setups run these commands from the repository root.
+Run `start-db` once after upgrading to add the two file tables to the local cluster. No login,
+provider request, model or API key is needed.
+
+```bash
+uv run --no-sync ashare-decision csmar start-db
+uv run --no-sync ashare-decision csmar import-file --file "/absolute/path/to/TRD_Dalyr.csv"
+uv run --no-sync ashare-decision csmar replay-file SOURCE_SHA256_FROM_IMPORT
+```
+
+Use the receipt's `source_sha256` for `replay-file`. Keep exports outside Git, e.g. in
+the ignored `imports/` directory. Both commands print aggregate counts and identities.
+The replay runs in a read-only repeatable-read transaction and requires no local CSV.
+
+| Input | Command | Identity and limits |
+|---|---|---|
+| TRD_Dalyr with `Markettype`, including mixed A/B exports | `import-file` then `replay-file` | Whole-file SHA-256. Up to 2 GiB, 25,000 rows and 8 MiB per part including its header. |
+| Small A-only CSV with the eight core fields | `import-csv` then `replay` | Batch ID. Up to 16 MiB and 200,000 rows. |
+
+`csmar.TRD_Dalyr.file.v1` accepts one UTF-8 CSV with optional BOM, LF/CRLF and one physical
+line per record. Require unique headers, six-digit `Stkcd`, `Trddt`, `Opnprc`, `Hiprc`, `Loprc`,
+`Clsprc`, `Dnshrtrd`, `Dnvaltrd` and `Markettype`. Additional columns remain in the source.
+Export a regular file directly. Blank records, multiline fields, symlinks, malformed rows,
+unsupported markets, conflicting codes or no A-share records abort the import.
+
+| CSMAR `Markettype` | Required code prefix | Treatment |
+|---|---|---|
+| 1 / 32 | 60 / 688 or 689 respectively | Shanghai A observations |
+| 4 / 16 | 00 / 30 respectively | Shenzhen A observations |
+| 2 / 8 | 900 / 200 or 201 respectively | Retain raw B rows, exclude them from A observations |
+
+These checks implement the supported subset of the CSMAR TRD_Dalyr field dictionary.
+The Shenzhen B filter includes 201 prefixes, as illustrated by this
+[SZSE-hosted issuer disclosure](https://disc.static.szse.cn/disc/disk03/finalpage/2022-08-31/ebcdc89c-4be1-4632-b0a3-4adba3c7204e.PDF#page=5).
+Excluded rows are counted and byte-verified. They receive no price or date validation.
+Only selected A rows receive the full observation checks below. A duplicate A-share
+symbol/date anywhere in the file rejects the entire transaction, even for identical values.
+
+The receipt reconciles `source_row_count = a_share_row_count + excluded_b_share_count`.
+Symbol count, date range and distinct trading dates describe only selected observations.
+An import uses one transaction. A changed file gets a new identity. An identical file
+replays the existing evidence, preserving the original observation clock. Corrections can
+reuse unchanged batches across files. Select exactly one file digest for each audit.
+
+```sql
+SELECT p.part_no, p.batch_id, b.row_count AS a_share_rows,
+       p.original_bytes IS NOT NULL AS contains_excluded_rows
+FROM csmar.daily_file_part AS p
+LEFT JOIN csmar.import_batch AS b USING (batch_id)
+WHERE p.source_sha256 = 'SOURCE_SHA256_FROM_IMPORT'
+ORDER BY p.part_no;
+```
+
+File verification reconstructs the original export from ordered parts, including excluded
+rows and exact line endings. A separate `manifest_sha256` binds the file identity, profile,
+ordered batch IDs and observation clocks. Keep both hashes in your records. The manifest
+detects inconsistent edits, but cannot authenticate a database owner who rewrites all evidence.
+Replay also compares SQL rows with the selected batches and checks cross-part uniqueness.
+A corrupt import fails verification on retry.
+Preserve the original export and investigate before restoring into a separate database.
+An ingestion clock does not establish historical availability. This path never sets
+`available_at`, writes to the decision registry or promotes a P2 dataset.
+
+## Optional online setup and local login
 
 Run from the repository containing `pyproject.toml`:
 
@@ -31,7 +98,7 @@ uv run --no-sync ashare-decision csmar check-access --allow-network
 
 This checks session access, not announcement entitlement. No DeepSeek call is involved.
 
-## Import and verify
+## Single-batch import and verification
 
 ```bash
 uv run --no-sync ashare-decision csmar import-csv --file "/absolute/path/to/TRD_Dalyr.csv"
@@ -64,8 +131,10 @@ Database: `ashare_decision_engine`, schema: `csmar`.
 |---|---|---|
 | `import_batch` | Source bytes/hash, profile, import clock, non-secret query scope, quality JSON, research-only flag | Content/profile/request batch ID |
 | `daily_observation` | Symbol, date, unadjusted OHLC, volume, amount | Batch ID + symbol + trade date |
+| `daily_file` | Profile, manifest digest, byte/part/row counts, excluded count, first observation time and research restriction | Original file SHA-256 |
+| `daily_file_part` | Ordered link to the selected batch. Mixed and B-only parts retain original bytes. A-only parts reuse the batch bytes. B-only parts have no batch. | File SHA-256 + part number |
 
-Both tables are committed together. Failure rolls back the whole batch. Exact duplicate input
+Batch and observation rows are committed together. Failure rolls back the whole batch. Exact duplicate input
 is idempotent and retains its first observation clock; a changed source/request is a separate
 batch. Select one explicit batch when querying overlapping histories. Do not aggregate all
 batches as if they were independent trading observations.
@@ -232,7 +301,8 @@ See [state operations](STATE_POSTGRES.md); Parquet/DuckDB analytical storage rem
 
 ## Tests
 
-`tests/test_csmar.py` uses synthetic provider responses, private temporary tokens and a real
+`tests/test_csmar.py`, `tests/test_csmar_file.py` and `tests/test_csmar_file_storage.py`
+use synthetic CSVs and provider responses, private temporary tokens and a real
 disposable PostgreSQL database. Unit tests never call CSMAR or DeepSeek. Integration tests
 create/drop only their own `ashare_csmar_test_<uuid>` database. They do not mutate real imports.
 Missing PostgreSQL is an explicit failure, not a SQLite substitution or silent skip.
