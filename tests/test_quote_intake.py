@@ -44,6 +44,7 @@ def test_preview_does_not_wait_for_comparison(monkeypatch, layout):
         completed.append("slower")
         yield observation("eastmoney", FULL)
         yield observation("baostock", FULL)
+        yield observation("sina", BAR)
 
     monkeypatch.setattr(quote_intake, "race_quotes", race)
     events = quote_intake.quote_events(SYMBOL, DAY)
@@ -57,7 +58,8 @@ def test_preview_does_not_wait_for_comparison(monkeypatch, layout):
     assert set(final["replaced"]) == set(BAR)
     assert final["fields"]["close_cny"]["provider"] == "baostock"
     assert set(final["fields"]["volume_shares"]["support"]) == {"baostock", "eastmoney"}
-    assert [a["provider"] for a in final["attempts"]] == ["tencent", "eastmoney", "baostock"]
+    assert [a["provider"] for a in final["attempts"]] == ["tencent", "eastmoney", "baostock", "sina"]
+    assert "sz000001" in final["attempts"][-1]["endpoint"]
     sha, path = save_review(layout, final)
     assert path.is_file() and save_review(layout, final) == (sha, path)
     text = path.with_suffix(".md").read_text()
@@ -70,13 +72,14 @@ def test_invalid_fast_result_is_never_shown_or_stored(monkeypatch):
         yield observation("tencent", {**BAR, "secret": "sensitive"})
         yield observation("baostock", FULL)
         yield observation("eastmoney", error="TIMEOUT")
+        yield observation("sina", BAR)
 
     monkeypatch.setattr(quote_intake, "race_quotes", race)
     _, preview, report = quote_intake.quote_events(SYMBOL, DAY)
     assert preview["provider"] == "baostock"
     assert "sensitive" not in json.dumps(report)
     assert report["status"] == "DEGRADED"
-    assert [a["error"] for a in report["attempts"]] == ["INVALID_VALUES", None, "TIMEOUT"]
+    assert [a["error"] for a in report["attempts"]] == ["INVALID_VALUES", None, "TIMEOUT", None]
 
 
 def test_price_conflict_withdraws_the_whole_preview(monkeypatch):
@@ -86,6 +89,7 @@ def test_price_conflict_withdraws_the_whole_preview(monkeypatch):
         yield observation("tencent", BAR)
         yield observation("baostock", {**FULL, "open_cny": "10.02"})
         yield observation("eastmoney", error="FETCH_FAILED")
+        yield observation("sina", error="TIMEOUT")
 
     monkeypatch.setattr(quote_intake, "race_quotes", race)
     _, _, report = quote_intake.quote_events(SYMBOL, DAY)
@@ -144,7 +148,7 @@ def test_cli_without_providers_keeps_a_replayable_failure_report(tmp_path, monke
     plan, report = list(map(json.loads, result.stdout.splitlines()))
     assert plan["stage"] == "STARTED" and plan["sources"] == ENDPOINTS
     assert report["status"] == "UNAVAILABLE" and report["fields"] == {}
-    assert len(report["attempts"]) == 3
+    assert len(report["attempts"]) == 4
     assert Path(report.pop("receipt_path")).is_file()
     assert "缺少依赖" in Path(report.pop("report_path")).read_text()
 
@@ -179,3 +183,17 @@ assert 'ashare_decision_engine.data.providers.csmar' not in sys.modules
         ],
         check=True,
     )
+
+
+def test_legacy_quote_receipts_do_not_require_a_retroactive_sina_attempt(layout):
+    from ashare_decision_engine.data.quote_review import LEGACY_POLICY, LEGACY_PRIORITY
+
+    start = datetime.now(UTC)
+    rows = [observation(p, BAR) for p in LEGACY_PRIORITY]
+    report = quote_intake.build_review(
+        SYMBOL, DAY, start, datetime.now(UTC), rows, policy=LEGACY_POLICY
+    )
+    sha, _ = save_review(layout, report)
+    assert "sina" not in report["sources"] and load_review(layout, sha) == report
+    with pytest.raises(ValueError, match="unrecognized"):
+        quote_intake.build_review(SYMBOL, DAY, start, datetime.now(UTC), rows, policy="unknown")

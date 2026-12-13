@@ -46,6 +46,7 @@ def _verify(raw: bytes) -> dict[str, Any]:
         datetime.fromisoformat(data["started_at"]),
         datetime.fromisoformat(data["decision_time"]),
         attempts,
+        policy=data["policy"],
     )
     if canonical_json_bytes(rebuilt) != raw:
         raise ValueError("quote review did not replay")

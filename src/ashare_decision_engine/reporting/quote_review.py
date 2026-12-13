@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ashare_decision_engine.data.providers.public_quotes import DOCUMENTATION, ENDPOINTS
+from ashare_decision_engine.data.providers.public_quotes import DOCUMENTATION
 from ashare_decision_engine.data.quote_review import FIELDS
 
-_NAMES = {"baostock": "BaoStock", "eastmoney": "东方财富", "tencent": "腾讯证券"}
+_NAMES = {"baostock": "BaoStock", "eastmoney": "东方财富", "tencent": "腾讯证券", "sina": "新浪财经"}
 _LABELS = dict(
     zip(
         FIELDS,
@@ -67,7 +67,7 @@ def render_review(report: dict[str, Any], sha: str) -> str:
     ]
     for row in report["attempts"]:
         p = row["provider"]
-        url = DOCUMENTATION.get(p, ENDPOINTS[p])
+        url = DOCUMENTATION.get(p, row["endpoint"])
         outcome = _ERROR[row["error"]] if row["error"] else "通过字段校验"
         lines.append(
             f"| [{_NAMES[p]}]({url}) | `{row['endpoint']}` | {_time(row['observed_at'])} "

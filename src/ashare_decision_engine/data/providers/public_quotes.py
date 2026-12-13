@@ -14,6 +14,7 @@ from ashare_decision_engine.data.providers.common import (
     ProviderErrorCategory,
     source_table,
 )
+from ashare_decision_engine.data.providers.sina_quote import SINA_URL, fetch_sina
 from ashare_decision_engine.data.providers.tencent_quote import TENCENT_URL, fetch_tencent
 from ashare_decision_engine.data.quote_review import check_scope
 
@@ -21,6 +22,7 @@ ENDPOINTS: dict[str, str] = {
     "baostock": "baostock.query_history_k_data_plus",
     "eastmoney": "https://push2his.eastmoney.com/api/qt/stock/kline/get",
     "tencent": TENCENT_URL,
+    "sina": SINA_URL,
 }
 DOCUMENTATION: dict[str, str] = {
     "baostock": "https://baostock.com/mainContent?file=DailyUpdates.md",
@@ -138,4 +140,6 @@ def fetch_quote(provider: str, symbol: str, trade_date: date) -> dict[str, str]:
         return _eastmoney(symbol, trade_date)
     if provider == "tencent":
         return fetch_tencent(symbol, trade_date)
+    if provider == "sina":
+        return fetch_sina(symbol, trade_date)
     raise ValueError("unknown public quote provider")

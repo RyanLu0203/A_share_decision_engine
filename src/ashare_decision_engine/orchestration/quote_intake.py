@@ -9,6 +9,8 @@ from typing import Any
 
 from ashare_decision_engine.data.providers.public_quotes import ENDPOINTS
 from ashare_decision_engine.data.quote_review import (
+    LEGACY_POLICY,
+    LEGACY_PRIORITY,
     POLICY,
     PRIORITY,
     TIMEOUT_SECONDS,
@@ -16,26 +18,14 @@ from ashare_decision_engine.data.quote_review import (
     review_quotes,
     validate_quote,
 )
-from ashare_decision_engine.orchestration.quote_race import QuoteAttempt, race_quotes
-
-_ERRORS = frozenset(
-    {
-        "START_FAILED",
-        "FETCH_FAILED",
-        "MISSING_DEPENDENCY",
-        "INVALID_RESPONSE",
-        "WORKER_EXIT",
-        "TIMEOUT",
-        "INVALID_VALUES",
-    }
-)
+from ashare_decision_engine.orchestration.quote_race import SOURCE_ERRORS, QuoteAttempt, race_quotes
 
 
 def _attempt(attempt: QuoteAttempt) -> QuoteAttempt:
     if attempt.provider not in PRIORITY:
         raise ValueError("unexpected quote source")
     if attempt.error is not None:
-        if attempt.error not in _ERRORS:
+        if attempt.error not in SOURCE_ERRORS:
             return replace(attempt, error="FETCH_FAILED", values={})
         return replace(attempt, values={})
     try:
@@ -45,24 +35,27 @@ def _attempt(attempt: QuoteAttempt) -> QuoteAttempt:
     return attempt
 
 
-def _scope(symbol: str, day: date, started_at: datetime) -> dict[str, Any]:
+def _scope(symbol: str, day: date, started_at: datetime, policy: str = POLICY) -> dict[str, Any]:
     check_scope(symbol, day, started_at)
+    if policy not in (LEGACY_POLICY, POLICY):
+        raise ValueError("unrecognized quote policy")
+    providers = LEGACY_PRIORITY if policy == LEGACY_POLICY else PRIORITY
     return {
-        "policy": POLICY,
+        "policy": policy,
         "symbol": symbol,
         "trade_date": day.isoformat(),
         "started_at": started_at.isoformat(),
         "basis": "unadjusted",
-        "sources": {p: ENDPOINTS[p] for p in PRIORITY},
+        "sources": {p: ENDPOINTS[p] for p in providers},
         "timeout_seconds": TIMEOUT_SECONDS,
         "policy_use_authorized": False,
     }
 
 
-def _evidence(attempt: QuoteAttempt) -> dict[str, Any]:
+def _evidence(attempt: QuoteAttempt, symbol: str) -> dict[str, Any]:
     return {
         "provider": attempt.provider,
-        "endpoint": ENDPOINTS[attempt.provider],
+        "endpoint": ENDPOINTS[attempt.provider].format(symbol=symbol[-2:].lower() + symbol[:6]),
         "started_at": attempt.started_at.isoformat(),
         "observed_at": attempt.observed_at.isoformat(),
         "elapsed_ms": attempt.elapsed_ms,
@@ -77,10 +70,13 @@ def build_review(
     started_at: datetime,
     decision_time: datetime,
     attempts: list[QuoteAttempt],
+    *,
+    policy: str = POLICY,
 ) -> dict[str, Any]:
     """Use only observations actually available by this run's evaluation clock."""
-    scope = _scope(symbol, day, started_at)
-    if len(attempts) != len(PRIORITY) or {a.provider for a in attempts} != set(PRIORITY):
+    scope = _scope(symbol, day, started_at, policy)
+    sources = scope["sources"]
+    if len(attempts) != len(sources) or {a.provider for a in attempts} != set(sources):
         raise ValueError("incomplete source accounting")
     if decision_time > datetime.now(UTC):
         raise ValueError("future review clock")
@@ -101,7 +97,7 @@ def build_review(
         **scope,
         "stage": "FINAL",
         "decision_time": decision_time.isoformat(),
-        "attempts": [_evidence(a) for a in attempts],
+        "attempts": [_evidence(a, symbol) for a in attempts],
         "preview_provider": preview,
         "filled": sorted(fields.keys() - previous.keys()),
         "replaced": sorted(k for k in previous if k in fields and fields[k]["provider"] != preview),
@@ -122,5 +118,5 @@ def quote_events(symbol: str, day: date) -> Iterator[dict[str, Any]]:
         attempts.append(attempt)
         if not preview_sent and attempt.error is None:
             preview_sent = True
-            yield {**scope, "stage": "PREVIEW", "provisional": True, **_evidence(attempt)}
+            yield {**scope, "stage": "PREVIEW", "provisional": True, **_evidence(attempt, symbol)}
     yield build_review(symbol, day, started_at, datetime.now(UTC), attempts)

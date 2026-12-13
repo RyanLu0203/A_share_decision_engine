@@ -17,6 +17,19 @@ from time import monotonic
 type QuoteFetcher = Callable[[str, str, date], dict[str, str]]
 
 
+SOURCE_ERRORS = frozenset(
+    {
+        "START_FAILED",
+        "FETCH_FAILED",
+        "MISSING_DEPENDENCY",
+        "INVALID_RESPONSE",
+        "WORKER_EXIT",
+        "TIMEOUT",
+        "INVALID_VALUES",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class QuoteAttempt:
     provider: str

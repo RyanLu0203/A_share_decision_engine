@@ -10,9 +10,11 @@ from zoneinfo import ZoneInfo
 
 from ashare_decision_engine.data.market_reconciliation import DailyBarReconciliationPolicy
 
-POLICY = "public-eod-review.v1"
+POLICY = "public-eod-review.v2"
+LEGACY_POLICY = "public-eod-review.v1"
 # Final tie-break only. BaoStock exposes trade status, adjustment flag and share counts.
-PRIORITY = ("baostock", "eastmoney", "tencent")
+LEGACY_PRIORITY = ("baostock", "eastmoney", "tencent")
+PRIORITY = (*LEGACY_PRIORITY, "sina")
 PRICE_FIELDS = ("open_cny", "high_cny", "low_cny", "close_cny")
 FIELDS = (*PRICE_FIELDS, "volume_shares", "amount_cny")
 _BASE = DailyBarReconciliationPolicy()
@@ -30,17 +32,37 @@ _SHANGHAI = ZoneInfo("Asia/Shanghai")
 def check_scope(symbol: str, day: date, decision_time: datetime) -> None:
     if not re.fullmatch(r"(?:(?:60[0-9]{4}|68[89][0-9]{3})\.SH|(?:00|30)[0-9]{4}\.SZ)", symbol):
         raise ValueError("expected a supported SH or SZ A-share code")
+    check_eod(day, decision_time)
+
+
+def check_eod(day: date, decision_time: datetime) -> None:
     if decision_time.utcoffset() is None:
         raise ValueError("decision_time requires an offset")
     if decision_time < datetime.combine(day, time(15, 30), tzinfo=_SHANGHAI):
         raise ValueError("requested EOD has not reached the observation cutoff")
 
 
+def is_monthly_stock(code: str) -> bool:
+    if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}\.(?:SH|SZ|BJ)", code):
+        raise ValueError("invalid market indicator code")
+    if code.endswith(".BJ"):
+        return False
+    # Exclude B shares and depositary receipts even when they share an exchange.
+    number = code[:6]
+    if code.endswith(".SH"):
+        return number.startswith(("600", "601", "603", "605", "688"))
+    return (
+        "000001" <= number <= "000999"
+        or "001200" <= number <= "004999"
+        or "300000" <= number <= "309799"
+    )
+
+
 def validate_quote(provider: str, values: dict[str, str]) -> None:
     """Require one whole, internally consistent OHLC bar before any preview."""
     if not set(PRICE_FIELDS) <= values.keys() <= set(FIELDS):
         raise ValueError("invalid fields")
-    if provider not in PRIORITY or (provider == "tencent" and len(values) != 4):
+    if provider not in PRIORITY or (provider in {"tencent", "sina"} and len(values) != 4):
         raise ValueError("unsupported source projection")
     if any(not re.fullmatch(r"[0-9]{1,18}(?:\.[0-9]{1,12})?", v) for v in values.values()):
         raise ValueError("invalid precision or notation")
