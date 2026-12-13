@@ -637,6 +637,44 @@ def import_csv(
     typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+@app.command("import-file")
+def import_file(
+    file: Annotated[Path, typer.Option(dir_okay=False, help="TRD_Dalyr CSV with Markettype.")],
+    root: Root = None,
+) -> None:
+    """Verify and commit one complete local export, retaining excluded B-share rows for audit."""
+    from ashare_decision_engine.storage.csmar_file import import_file as ingest
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        with connect(_root(root)) as connection:
+            result = ingest(connection, file)
+    except Exception:
+        typer.echo(
+            "CSMAR file import failed. Check the CSV layout, market codes, A-share values, "
+            "duplicate keys and local PostgreSQL schema. Run csmar start-db after upgrading.",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(result, indent=2))
+
+
+@app.command("replay-file")
+def replay_file(source_sha256: str, root: Root = None) -> None:
+    """Verify a complete file and its A-share observations without the original CSV."""
+    from ashare_decision_engine.storage.csmar_file import replay_file as verify
+    from ashare_decision_engine.storage.postgres import connect
+
+    try:
+        with connect(_root(root)) as connection:
+            connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            result = verify(connection, source_sha256)
+    except Exception:
+        typer.echo("CSMAR file replay failed. Check the file SHA-256 and stored evidence.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(result, indent=2))
+
+
 @app.command("replay")
 def replay(batch_id: str, root: Root = None) -> None:
     """Rebuild and compare database observations with the exact stored source."""
