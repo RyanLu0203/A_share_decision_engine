@@ -157,3 +157,51 @@ def review(path: str, sha256: str, root: Path | None = None) -> None:
         raise typer.Exit(1) from None
     typer.echo(json.dumps(receipt, sort_keys=True))
     raise typer.Exit(2)
+
+
+@app.command("quote")
+def quote(
+    symbol: str,
+    trade_date: str,
+    allow_network: bool = False,
+    root: Path | None = None,
+) -> None:
+    """Race public daily quotes, emit a provisional bar, then persist all source evidence."""
+    if not allow_network:
+        raise typer.BadParameter("pass --allow-network for the public quote sources")
+    from ashare_decision_engine.orchestration.quote_intake import quote_events
+    from ashare_decision_engine.storage.quote_review import save_review
+
+    try:
+        _, layout = _context(root)
+        for event in quote_events(symbol, date.fromisoformat(trade_date)):
+            if event["stage"] == "FINAL":
+                sha, path = save_review(layout, event)
+                event = {
+                    **event,
+                    "receipt_sha256": sha,
+                    "receipt_path": str(path),
+                    "report_path": str(path.with_suffix(".md")),
+                }
+            typer.echo(json.dumps(event, ensure_ascii=False))
+    except (OSError, ValueError, TypeError, KeyError):
+        typer.echo("Quote failed. Check the SH/SZ code, closed trading date and local storage.", err=True)
+        raise typer.Exit(1) from None
+    if event["status"] != "RECONCILED":
+        raise typer.Exit(2)
+
+
+@app.command("replay-quote")
+def replay_quote(receipt_sha256: str, root: Path | None = None) -> None:
+    """Rebuild a saved public quote review offline from the exact recorded inputs."""
+    from ashare_decision_engine.storage.quote_review import load_review
+
+    try:
+        _, layout = _context(root)
+        report = load_review(layout, receipt_sha256)
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        typer.echo("Quote replay failed. Check the receipt digest and source evidence.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps({**report, "receipt_sha256": receipt_sha256}, ensure_ascii=False))
+    if report["status"] != "RECONCILED":
+        raise typer.Exit(2)
