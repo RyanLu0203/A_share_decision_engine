@@ -9,7 +9,7 @@
 | 从这里开始 | 入口 |
 |---|---|
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
-| 准备数据 | [多源并发查询与核对](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
+| 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
 | 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
@@ -98,17 +98,22 @@ A_share_decision_engine/
 
 ### 先看价格，再查证据
 
-查询沪深个股的单日收盘行情可独立运行，无需 CSMAR、Tushare、DeepSeek、数据库或个人密钥。新环境可用以下命令。已有开发环境在原有 `uv sync` 命令中追加 `--extra quotes` 即可。
+按月研究可以从沪深主板清单开始，再针对个股核对估值、行情、两融、资金流、利率和公告。默认无需 CSMAR、Tushare、DeepSeek、数据库或个人密钥。已有开发环境在原有 `uv sync` 命令中追加 `--extra quotes` 即可。
 
 ```bash
 uv sync --locked --python 3.12 --extra quotes --no-editable
+uv run --no-sync ashare-decision intake month 2025-01 --allow-network
+uv run --no-sync ashare-decision intake research 000001.SZ 2025-01-27 --allow-network
+uv run --no-sync ashare-decision intake replay-research RECEIPT_SHA256
 uv run --no-sync ashare-decision intake quote 000001.SZ 2025-01-02 --allow-network
 uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
 ```
 
-腾讯证券、东方财富和 BaoStock 并发查询。先显示通过校验的首份未复权价格，再根据完整度、来源优先级和一致性逐项核对。超时或失败的源也会出现在报告中。成交量和成交额缺失时不会填零。
+- `month` 逐日核对两份交易日历，再并发取月末股票状态和估值。主板 CSV 按代码排序，保留每个数值的来源。可选 `--with-tushare` 补充第二份估值和换手率。股票清单仍需筛除风险警示、流动性和预算不合格的标的。
+- `research` 按数据类别显示首个有效预览。最终逐项补齐数值、隔离冲突和列出各来源的失败。适合核对候选股，尚未计算 V/P 或 EV/EBITDA。
+- `quote` 只查日线。腾讯证券、新浪财经、东方财富和 BaoStock 并发查询。未确认单位的成交量与成交额不参与补全。
 
-终端依次输出来源计划、可用时的临时结果和最终核对记录。打开最后一行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。退出码 2 表示有缺项、单一来源、冲突或全部来源不可用，详见[结果解释](docs/DAILY_DATA_INTAKE.md#public-quote-review)。
+终端依次输出来源计划、可用时的临时结果和最终核对记录。打开最后一行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。查询结束后若退出码为 2，请查看缺项、冲突或失败。[数据口径与来源说明](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research)列出了各字段的使用限制。
 
 ### 本地存储与可选文件导入
 
