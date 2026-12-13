@@ -32,6 +32,13 @@ corrections create separate batches; readers must choose a batch, not sum overla
 Replay checks source identity, normalization, row count and the complete quality summary.
 PostgreSQL NUMERIC preserves decimal values; ingestion refuses values requiring rounding.
 
+The [whole-file intake profile](../CSMAR_POSTGRES.md#offline-file-import) binds deterministic
+TRD_Dalyr CSV parts to a single source SHA-256 in `csmar.daily_file` and
+`csmar.daily_file_part`. Each part with selected A shares references a standard observation
+batch. Parts containing excluded B shares retain their complete original CSV bytes as well.
+File registration, observation writes, exact replay, and file-wide A-share key checks share
+one transaction. These research observations confer no historical availability or P2 status.
+
 This amendment supersedes the PostgreSQL deferral below. Operational schema 7 now has a native
 PostgreSQL backend for all 15 tables, with explicit copy/compare/cutover from legacy SQLite.
 Configuration identities, immutable Parquet manifests, journal IDs and replay contracts remain

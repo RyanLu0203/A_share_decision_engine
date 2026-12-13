@@ -9,8 +9,9 @@
 新项目采用独立仓库构建，旧仓库 `A_share_premarket_core` 冻结为研究与数据治理档案。新仓库不做“旧系统换皮”，而是围绕每天真实使用的决策闭环重建：
 
 ```text
-可信数据 → 市场状态 → 行业机会 → 个股候选 → 概率预测
-      → 组合适配 → 仓位与行动 → 盘前报告 → 事后验证
+可信数据 → 市场状态 → 行业机会 → 个股候选
+                              ├─→ 组合适配 → 仓位与行动 → 盘前报告 → 事后验证
+                              └─→ 概率预测研究（P7，当前不进入仓位决策）
 ```
 
 项目成功标准不是“模型很多”或“页面很多”，而是：
@@ -29,7 +30,7 @@
 - 全 A 股日频数据底座与可交易股票池；
 - 外部市场与宏观风险上下文；
 - Market Regime、Breadth、Style、Liquidity 诊断；
-- 申万行业与可治理主题板块轮动；
+- 按历史有效的行业分类研究板块轮动。当前 P4 使用中信行业，申万行业和主题板块需独立验收。
 - 全市场 Stock Screener 与 Structural Low 识别；
 - 3/5/10/20 个交易日方向、超额收益和下行风险概率；
 - 持仓、现金、成本、行业暴露、相关性、集中度和回撤分析；
@@ -51,12 +52,16 @@
 
 ## 3. Target Architecture
 
-**Storage amendment:** new durable SQL storage uses PostgreSQL, not SQLite. The first bounded
-capability is CSMAR source-preserving SQL intake and replay. The operational registry now has
-a native PostgreSQL backend and an explicit migration for all 15 schema-v7 tables, retaining
-legacy backups and immutable lake/replay identities. See [state operations](STATE_POSTGRES.md).
-CSMAR login uses hidden local terminal input and persists only an owner-readable session token.
-No Tushare token is needed for this intake. See [CSMAR + PostgreSQL](CSMAR_POSTGRES.md).
+PostgreSQL 17 separates source captures in `csmar` from the 15 operational tables in `state`
+(schema v7). Immutable Parquet datasets and manifests retain analytical history. DuckDB
+reads the pinned versions. [RFC-001](architecture/DATA_STORAGE_RFC.md) defines the storage
+contract. The [state operations guide](STATE_POSTGRES.md) covers offline SQLite migration,
+writer shutdown, backup retention and all-table verification before cutover. A PostgreSQL
+failure stops the operation without switching to a legacy file.
+
+[CSMAR intake](CSMAR_POSTGRES.md) uses hidden local terminal input and persists only an
+owner-readable session token. It requires no Tushare token. The [daily intake guide](DAILY_DATA_INTAKE.md)
+separates per-symbol coverage checks from the complete eleven-source P3 input requirements.
 A separate source-bound CSMAR core audit verifies selected field/type pairs, pinned official
 units/precision, turnover-price consistency and observed query counts. Its immutable evidence
 and offline SQL replay do not close calendar, endpoint, publication-time or P2-commit gates.
@@ -80,31 +85,31 @@ never provides historical negative-state/PIT coverage or canonical event authori
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │ Provider Adapters                                           │
-│ Tushare / AKShare / BaoStock / Exchange-CNINFO / Global     │
+│ CSMAR / Tushare / AKShare / BaoStock / CNINFO / Global      │
 └──────────────────────────────┬──────────────────────────────┘
                                ↓
 ┌─────────────────────────────────────────────────────────────┐
-│ Data Platform                                                │
-│ Bronze → Normalize → PIT/Quality/Reconcile → Silver          │
-│                     → Features/Labels                         │
+│ Data Platform                                               │
+│ Bronze → Normalize → PIT/Quality/Reconcile → Silver         │
+│                     → Features/Labels                       │
 │                     → P7 research contracts → future Gold   │
-│                     → Immutable Decision Snapshot             │
+│                     → Immutable Decision Snapshot           │
 └──────────────────────────────┬──────────────────────────────┘
                                ↓
 ┌─────────────────────────────────────────────────────────────┐
-│ Decision Intelligence                                        │
-│ Regime → Sector → Discovery → Portfolio → Policy             │
-│                         └─→ P7 research (disabled)      │
+│ Decision Intelligence                                       │
+│ Regime → Sector → Discovery → Portfolio → Policy            │
+│                         └─→ P7 research (disabled)          │
 └──────────────────────────────┬──────────────────────────────┘
                                ↓
 ┌─────────────────────────────────────────────────────────────┐
-│ Backtest / Evaluation / Monitoring                           │
-│ A-share simulator, walk-forward, calibration, drift, journal │
+│ Backtest / Evaluation / Monitoring                          │
+│ A-share simulator, walk-forward, calibration, drift, journal│
 └──────────────────────────────┬──────────────────────────────┘
                                ↓
 ┌─────────────────────────────────────────────────────────────┐
-│ Interfaces                                                   │
-│ CLI + Reports → read-only FastAPI → static dashboard         │
+│ Interfaces                                                  │
+│ CLI + Reports → read-only FastAPI → static dashboard        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -113,17 +118,17 @@ never provides historical negative-state/PIT coverage or canonical event authori
 | Module | Responsibility | Must not do |
 |---|---|---|
 | `data/providers` | Fetch provider-native payloads and health metadata | Emit provider DataFrames into decision code |
-| `data/schemas` | Canonical field, unit and PIT contracts | Contain strategy logic |
-| `data/ingestion` | Incremental jobs, watermarks, retries, staging | Silently accept partial or duplicate batches |
-| `data/quality` | Completeness, uniqueness, range, freshness, reconciliation | Repair missing financial facts by fabrication |
+| `data/contracts.py` and domain schemas | Canonical field, unit and PIT contracts | Contain strategy logic |
+| `orchestration/` and `storage/` intake jobs | Incremental jobs, watermarks, retries, staging | Silently accept partial or duplicate batches |
+| `data/quality.py` and domain validators | Completeness, uniqueness, range, freshness, reconciliation | Repair missing financial facts by fabrication |
 | `storage` | Parquet datasets, manifests, checksums, PostgreSQL state | Store secrets or paid raw payloads in Git |
 | `features` | Deterministic, versioned feature computation | Use forward returns in feature rows |
-| `decision/regime` | Market state and exposure range | Select individual stocks |
-| `decision/sector` | Industry ranking and cycle-stage labels | Ignore market regime |
-| `decision/discovery` | Tradable universe, stock scores, candidate funnel | Produce target weight alone |
+| `decision/market_regime.py` | Market state and exposure range | Select individual stocks |
+| `decision/sector_rotation.py` | Industry ranking and cycle-stage labels | Ignore market regime |
+| `decision/stock_discovery.py` | Tradable universe, stock scores, candidate funnel | Produce target weight alone |
 | `forecast` | Disabled dual-clock labels, models, calibration and OOS research evidence | Feed P8/actions or claim durable Gold/registry publication |
-| `decision/portfolio` | Risk exposure, sizing envelope and portfolio fit | Place orders |
-| `decision/policy` | Convert evidence into actions with reasons | Hide thresholds or invalidation conditions |
+| `decision/portfolio.py` | Risk exposure, sizing envelope and portfolio fit | Place orders |
+| `decision/` action policy | Convert evidence into actions with reasons | Hide thresholds or invalidation conditions |
 | `backtest` | Simulate A-share feasibility and evaluate policy | Assume every signal is fillable |
 | `reporting` | Snapshot and human-readable output | Fetch providers during report reads |
 | `orchestration` | Replay a pinned P3 closure through the daily rules path, publish and journal it | Fetch live data, install an OS scheduler or create orders |
@@ -143,7 +148,7 @@ Estimates assume one primary developer assisted by coding agents. “Workday” 
 | **P6 A-share Backtest** | S | Test decisions under executable constraints | pure v1 mechanics implemented for T+1 inventory, board/rule-version price limits, suspensions, lot size, PIT fee schedules, replay cutoff, prior-open capacity/slippage, pre-open call-auction evidence with source digest and side-specific liquidity, and fail-closed corporate-action evidence; longitudinal trusted history remains open | request-bound content-addressed event-driven daily simulator; exact Arrow-shaped research adapter; P3→P6 source gate | synthetic scenarios pass; impossible fills and future evidence are rejected; results include replay/final-state binding, reconciled cash-quantum settlement, gross/one-way turnover, component cost, share/order fill and capacity evidence; real P3/P5 input remains degraded rather than promoted | P2–P5 | 7–10 days |
 | **P7 Forecast V1** | A | Build a disabled research forecast boundary | dual-clock 3/5/10/20-session labels; independent stock/benchmark series; date-grouped purged four-block walk-forward; Logistic/Ridge; lazy optional LightGBM; validation-only calibration | content-addressed feature/label/fold/model/calibration contracts; fail-closed promotion assessment; immutable local research-artifact store; Gold/serving registry deferred | Brier/log-loss/ECE, precision@K, rank-IC and cost evidence are reproducible; every real input/model remains disabled; synthetic validation grants no trading authority | P3, P5–P6 | 7–10 days |
 | **P8 Portfolio & Policy** | S | Convert deterministic signals into portfolio-aware actions | rules-only risk budget, inverse-vol sizing, sector/cluster caps, drawdown de-risking, confidence mapping, action state machine | portfolio diagnostics; target envelope; actions | weights respect all hard limits; same evidence yields deterministic action; vetoes visible; P7 output has no policy authority | P4–P6 | 6–8 days |
-| **P9 Daily Operations** | S | Operate the immutable rules-only chain every day | consume an already-published eleven-source P3 closure; derive core age from its pinned calendar; rerun P4/P5/risk/P8; publish snapshot/report; fail-closed degradation; static schedule rendering | `daily-run`; `replay-run`; `daily-schedule`; immutable JSON/Markdown bundle; SQLite v7 run journal | exact rerun is idempotent; stale/failed inputs remain explicit; zero-network replay reproduces success bytes or the same RED cause; no execution authority | P1–P6 + P8; P7 excluded from P8 and not executed in v1 | 5–7 days engineering + rollout evidence |
+| **P9 Daily Operations** | S | Operate the immutable rules-only chain every day | consume an already-published eleven-source P3 closure; derive core age from its pinned calendar; rerun P4/P5/risk/P8; publish snapshot/report; fail-closed degradation; static schedule rendering | `daily-run`; `replay-run`; `daily-schedule`; immutable JSON/Markdown bundle; PostgreSQL run journal in `state` | exact rerun is idempotent; stale/failed inputs remain explicit; zero-network replay reproduces success bytes or the same RED cause; no execution authority | P1–P6 + P8; P7 excluded from P8 and not executed in v1 | 5–7 days engineering + rollout evidence |
 | **P10 News/LLM Evidence** | A | Add event intelligence without surrendering control | source ingestion, publication time, entity mapping, structured extraction, evidence citations, prompt/version logging | event feature table; evidence cards | LLM cannot write weights; every summary links to source/hash/time; leakage test passes | P3, P9 | 5–8 days |
 | **P11 API/UI** | B | Improve use, not alter truth | read-only FastAPI, compact 5-page dashboard, snapshot browser | API schema; dashboard | UI reads only persisted snapshot; no provider calls in GET; no duplicated decision logic | P9 | 7–10 days |
 
@@ -161,7 +166,9 @@ disabled unless their independent promotion gate passes.
 - Create dataset registry and naming/version conventions.
 - Define “decision time”, “available time” and “as-of replay” tests before fetching data.
 
-**Exit:** a clean clone runs `ashare-decision doctor`, tests pass, and architecture decisions are explicit.
+**Exit:** a clean clone follows the [local bootstrap](../README.md#local-bootstrap), initializes
+PostgreSQL state and passes `doctor`, `runtime-check` and the quality suite without contacting
+a market-data provider.
 
 ### Week 2 — Security master and provider boundary
 
@@ -182,8 +189,8 @@ disabled unless their independent promotion gate passes.
   membership as a separate P3 dataset; that membership contract/resolver/storage slice is
   now implemented in Week 4.
 - Publish validated reference batches as immutable, versioned Silver Parquet plus checksummed
-  manifests. Store provider requests, version registration and watermarks in SQLite, never
-  credentials or analytical reference rows.
+  manifests. Register provider-run metadata, dataset versions and watermarks in PostgreSQL
+  `state`. Keep credentials and analytical reference rows out of the registry.
 
 **Exit:** a timezone-aware historical query returns only securities legally present and PIT
 eligible at that decision time; the calendar reconciles or fails closed. Fixture-tested
@@ -232,7 +239,7 @@ BSE source.
   Persist only allowlisted domain classifications and a non-sensitive diagnostic hash in the
   diagnostic payload—never raw exception text, tracebacks or provider-native values.
   Successful normalization and unexpected/system exceptions must leave no failure artifact.
-  The schema-v6 registry verifies exact artifact/Bronze replay before a transaction that
+  The registry verifies exact artifact/Bronze replay before a transaction that
   atomically records the exact reference and moves the primary run from `RUNNING` to `FAILED`;
   an exact retry is idempotent, supporting runs must already be exact `SUCCESS` records, and no
   dataset version or watermark is written. Design a future versioned provider-selection and
@@ -246,7 +253,7 @@ BSE source.
   unexpected, wrong-provider, out-of-scope or PIT-invalid secondary rows are invalid evidence
   and fail closed before promotion. Exact Tushare and BaoStock Bronze inputs reproduce a
   content-addressed `market-reconciliation.v1` artifact and
-  `partitioned-batch-manifest.v3`; publish, materialize, commit, schema-v6 registration and
+  `partitioned-batch-manifest.v3`; publish, materialize, commit, registration and
   complete historical replay all rerun both normalizers and the frozen comparison, then
   require the accepted Arrow table to equal Tushare exactly. RED fails before artifact or
   batch publication. `BatchManifest v2` behavior remains unchanged. Live endpoints and
@@ -696,9 +703,9 @@ not proof that such evidence has already been collected.
   rebuilds the factory-sealed P3-to-P8 chain and requires the decision, report and lineage IDs
   to reproduce exactly. A RED replay must reproduce the same failed stage/category and report
   bytes; a merely hash-consistent failure artifact is rejected.
-- SQLite schema v7 adds the separate `daily_runs`, `daily_job_attempts`,
-  `daily_decision_registry` and `paper_decision_reviews` control-plane tables. Analytical truth
-  remains in immutable artifacts, not SQLite. Eight stage summaries stay in the report, while
+- PostgreSQL schema `state` tracks daily operations in `daily_runs`, `daily_job_attempts`,
+  `daily_decision_registry` and `paper_decision_reviews`. Analytical results remain in
+  immutable artifacts. Eight stage summaries stay in the report, while
   the attempt table contains only actual non-zero attempts and only the publication attempt
   references the final manifest.
 - The versioned eight-stage Asia/Shanghai schedule is rendered from an explicit civil EOD date
@@ -808,14 +815,16 @@ promotion, and P8 remains rules-only even when P7 research artifacts exist.
 - richer iFinD or other licensed data after schema/rights acceptance;
 - concept/theme membership histories;
 - more advanced rankers and regime-adaptive ensembles;
-- cloud backup or Postgres if multi-device/multi-user writes become necessary;
+- evaluate managed backups and shared PostgreSQL hosting if multiple devices or writers require them.
 - optional paper-broker connector behind an explicit safety boundary.
 
 Real-time automated execution remains a separate product decision, not an automatic V2 outcome.
 
 ## 7. Daily Operating Schedule
 
-All times are Asia/Shanghai and must be configurable.
+The table describes the target operating schedule in Asia/Shanghai. The current
+`daily-schedule` command renders the windows only. The offline `daily-run` starts from
+published P3 inputs, disables P7 scoring and leaves performance review unassessed.
 
 | Window | Job | Output | Failure policy |
 |---|---|---|---|
@@ -912,7 +921,7 @@ All times are Asia/Shanghai and must be configurable.
 - validated industry-membership records → content-addressed Silver manifest → byte-verified,
   model-reconstructed and fully revalidated replay;
 - generic membership publication recomputes official domain quality and binds provider/run
-  lineage before writing; load/registry replay semantics before SQLite state advances;
+  lineage before writing. Replay validation must succeed before the PostgreSQL registry advances.
 - validated fundamental records → exact-schema immutable Silver manifest → byte/schema/content
   verification → strict model reconstruction → full domain/quality/provider/run replay;
 - generic fundamental publication rejects shadow specs, forged quality, undeclared providers
