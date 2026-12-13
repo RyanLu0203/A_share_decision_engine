@@ -161,22 +161,29 @@ providers = [
     { name = "pandas" },
     { name = "tushare" },
 ]
+quotes = [
+    { name = "akshare" },
+    { name = "baostock" },
+    { name = "httpx" },
+    { name = "pandas" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "akshare", marker = "extra == 'providers'", specifier = ">=1.18,<2" },
+    { name = "akshare", marker = "extra == 'quotes'", specifier = ">=1.18,<2" },
     { name = "ashare-decision-engine", extras = ["data", "ml", "api", "events", "dev", "postgres"], marker = "extra == 'all'" },
     { name = "ashare-decision-engine", extras = ["etl", "lakehouse", "postgres", "providers"], marker = "extra == 'data'" },
-    { name = "baostock", marker = "extra == 'providers'", specifier = ">=0.8,<1" },
+    { name = "ashare-decision-engine", extras = ["quotes"], marker = "extra == 'providers'" },
+    { name = "baostock", marker = "extra == 'quotes'", specifier = ">=0.8,<1" },
     { name = "duckdb", marker = "extra == 'lakehouse'", specifier = ">=1.2,<2" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.116,<1" },
     { name = "httpx", marker = "extra == 'api'", specifier = ">=0.28,<1" },
     { name = "httpx", marker = "extra == 'events'", specifier = ">=0.28,<1" },
-    { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.28,<1" },
+    { name = "httpx", marker = "extra == 'quotes'", specifier = ">=0.28,<1" },
     { name = "joblib", marker = "extra == 'ml'", specifier = ">=1.4,<2" },
     { name = "lightgbm", marker = "extra == 'ml'", specifier = ">=4.5,<5" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15,<2" },
-    { name = "pandas", marker = "extra == 'providers'", specifier = ">=2.2,<3" },
+    { name = "pandas", marker = "extra == 'quotes'", specifier = ">=2.2,<3" },
     { name = "polars", marker = "extra == 'etl'", specifier = ">=1.20,<2" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
     { name = "pyarrow", marker = "extra == 'lakehouse'", specifier = ">=18,<22" },
@@ -196,7 +203,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0,<7" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.35,<1" },
 ]
-provides-extras = ["postgres", "lakehouse", "etl", "providers", "data", "ml", "api", "events", "dev", "all"]
+provides-extras = ["postgres", "lakehouse", "etl", "quotes", "providers", "data", "ml", "api", "events", "dev", "all"]
 
 [[package]]
 name = "baostock"
