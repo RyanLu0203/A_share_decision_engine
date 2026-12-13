@@ -283,20 +283,15 @@ def verify(layout: LakeLayout, receipt: str | None = None) -> dict[str, Any]:
     return {"verified": checked, "failed": failed, "policy_use_authorized": False}
 
 
-def read(
+def verified_review_at(
     layout: LakeLayout,
-    table: str,
     *,
     as_of: datetime,
     receipt: str | None = None,
     kind: str | None = None,
     scope: str | None = None,
-    symbol: str | None = None,
-    field: str | None = None,
-    board: str | None = None,
-    limit: int = 100,
-) -> dict[str, Any]:
-    """Pin one entire review. A newer failure must not resurrect an older success."""
+) -> tuple[IndexEntry, dict[str, pa.Table]]:
+    """Pin and verify the complete review once, before any display or analysis filters."""
     cutoff = aware_utc(as_of, field_name="as_of")
     index = ResearchIndex(layout)
     if receipt is not None:
@@ -314,7 +309,27 @@ def read(
         entry = entries[0]
     if entry.decision_time > cutoff:
         raise ResearchUnavailable("The pinned receipt was not yet available at --as-of.")
-    tables = _verified_tables(layout, entry)
+    return entry, _verified_tables(layout, entry)
+
+
+def read(
+    layout: LakeLayout,
+    table: str,
+    *,
+    as_of: datetime,
+    receipt: str | None = None,
+    kind: str | None = None,
+    scope: str | None = None,
+    symbol: str | None = None,
+    field: str | None = None,
+    board: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Pin one entire review. A newer failure must not resurrect an older success."""
+    cutoff = aware_utc(as_of, field_name="as_of")
+    entry, tables = verified_review_at(
+        layout, as_of=cutoff, receipt=receipt, kind=kind, scope=scope
+    )
     count, result = select_rows(
         tables, table, as_of=cutoff, symbol=symbol, field=field, board=board, limit=limit
     )
