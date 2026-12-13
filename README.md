@@ -10,6 +10,7 @@
 |---|---|
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
 | 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
+| 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
 | 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
@@ -113,7 +114,20 @@ uv run --no-sync ashare-decision intake replay-quote RECEIPT_SHA256
 - `research` 按数据类别显示首个有效预览。最终逐项补齐数值、隔离冲突和列出各来源的失败。适合核对候选股，尚未计算 V/P 或 EV/EBITDA。
 - `quote` 只查日线。腾讯证券、新浪财经、东方财富和 BaoStock 并发查询。未确认单位的成交量与成交额不参与补全。
 
-终端依次输出来源计划、可用时的临时结果和最终核对记录。打开最后一行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。查询结束后若退出码为 2，请查看缺项、冲突或失败。[数据口径与来源说明](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research)列出了各字段的使用限制。
+终端依次输出来源计划、可用时的临时结果和最终核对记录。打开 `FINAL` 行的 `report_path` 可读中文报告。用 `receipt_sha256` 替换上面的占位符可离线复核。查询结束后若退出码为 2，请查看缺项、冲突或失败。[数据口径与来源说明](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research)列出了各字段的使用限制。
+
+### 研究数据入库和时点查询
+
+本机已初始化 PostgreSQL 并安装 `lakehouse` 和 `postgres` 扩展后，可直接导入已有收据。此过程不访问外部数据源。新采集可在上述三个采集命令中追加 `--store`，保留正式收据并登记研究版本。
+
+```bash
+uv run --no-sync ashare-decision warehouse sync
+uv run --no-sync ashare-decision warehouse verify
+uv run --no-sync ashare-decision warehouse read monthly_values \
+  --kind month --scope 2026-11 --board main --as-of 2026-12-13T16:32:00+08:00 --limit 5
+```
+
+按实际采集情况替换示例中的月份和截止时钟。PostgreSQL 的 `research` 模式登记版本，Bronze 归档已核验收据，Silver 保存来源、交易状态、指标、日历、公告和质量记录，Gold 按月生成估值宽表。DuckDB 只查询指定时点可用的完整版本。详见[历史财报、公司行动、增量同步与故障恢复](docs/RESEARCH_WAREHOUSE.md)。
 
 ### 本地存储与可选文件导入
 
@@ -152,7 +166,7 @@ TRD_Dalyr.csv → 分块核对代码和市场 → PostgreSQL 整文件登记、�
 | 何时进入观察名单 | 未复权量价、复权因子与换手 | 核对除权和成交单位。主动买卖量、盘口等需独立数据，不能从日线成交量推断 |
 | 宏观和新闻是否改变判断 | 公告证据、可选 DeepSeek 文本提取 | 另存宏观首发值与修订、新闻原文引用、发布时间和情绪证据，单独检验增量价值 |
 
-当前[决策快照](src/ashare_decision_engine/data/decision_snapshot.py)固定使用十一项输入。宏观、外盘和一般新闻目前仅在[数据集定义](src/ashare_decision_engine/data/contracts.py)中预留，扩展时须保留已有快照的回放能力。
+当前[决策快照](src/ashare_decision_engine/data/decision_snapshot.py)固定使用十一项输入。中美利率已保存在独立研究表，宏观、外盘和一般新闻的正式输入仍仅在[数据集定义](src/ashare_decision_engine/data/contracts.py)中预留。
 
 ### Analytical data flow
 

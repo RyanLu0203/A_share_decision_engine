@@ -17,7 +17,9 @@ uv run --no-sync ashare-decision intake research 000001.SZ 2025-01-27 --allow-ne
 uv run --no-sync ashare-decision intake replay-research RECEIPT_SHA256
 ```
 
-用月报的 `trade_date` 查询候选股。命令输出为分行 JSON。第一行列出本次要查的数据源与接口；每组首份通过校验的数据以 `PREVIEW` 标识。最后一行 `FINAL` 记录结果、每次尝试的耗时和来源。用实际的 `receipt_sha256` 代替上面的占位符即可离线重放。月报和单股报告统一保存在 `data/reports/public-research/`，文件名为规范 JSON 的 SHA-256。
+用月报的 `trade_date` 查询候选股。命令输出为分行 JSON。第一行列出本次要查的数据源与接口，每组首份通过校验的数据以 `PREVIEW` 标识。`FINAL` 行记录结果、每次尝试的耗时和来源。用实际的 `receipt_sha256` 代替上面的占位符即可离线重放。月报和单股报告统一保存在 `data/reports/public-research/`，文件名为规范 JSON 的 SHA-256。
+
+使用 `warehouse sync` 可将已有收据离线入库。在采集命令上加 `--store` 时，完成入库后还会输出 `STORED`。详见[研究仓库操作说明](RESEARCH_WAREHOUSE.md)。
 
 | 输出 | 如何使用 |
 | --- | --- |

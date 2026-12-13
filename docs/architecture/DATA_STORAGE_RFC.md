@@ -66,6 +66,13 @@ versioned policy. Only normalized research observations and their review are ret
 these local receipts. The formal comparison-only P2 contract below is unchanged. This
 review cannot replace rows in an accepted market dataset or advance a watermark.
 
+The [research warehouse](../RESEARCH_WAREHOUSE.md) archives the canonical review
+as Bronze evidence, projects six research-only Silver tables, and builds a monthly
+Gold valuation table from that version's trading list and reviewed fields. A separate
+PostgreSQL `research` schema registers each manifest after full replay. The existing
+`state` v7 schema and CSMAR tables are unchanged. Availability begins at the recorded
+review time. A failed version is retained, with no cross-run backfill.
+
 ### Existing lake and registry implementation
 
 Use three complementary components:
