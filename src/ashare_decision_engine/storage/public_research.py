@@ -27,7 +27,7 @@ def receipt_path(layout: LakeLayout, sha: str) -> Path:
     return layout.reports / "public-research" / f"{sha}.json"
 
 
-def _verify(raw: bytes) -> dict[str, Any]:
+def verify_receipt(raw: bytes) -> dict[str, Any]:
     data: dict[str, Any] = strict_json_object(raw)
     start = datetime.fromisoformat(data["started_at"])
     end = datetime.fromisoformat(data["decision_time"])
@@ -57,7 +57,7 @@ def _verify(raw: bytes) -> dict[str, Any]:
 
 def save_research(layout: LakeLayout, report: dict[str, Any]) -> str:
     raw = canonical_json_bytes(report)
-    verified = _verify(raw)
+    verified = verify_receipt(raw)
     sha = sha256_bytes(raw)
     target = receipt_path(layout, sha)
     layout.root.mkdir(parents=True, exist_ok=True)
@@ -79,4 +79,4 @@ def load_research(layout: LakeLayout, sha: str) -> dict[str, Any]:
     _, raw = read_regular_file_without_symlinks(receipt_path(layout, sha))
     if sha256_bytes(raw) != sha:
         raise ValueError("research receipt digest mismatch")
-    return _verify(raw)
+    return verify_receipt(raw)

@@ -26,7 +26,7 @@ def _path(layout: LakeLayout, sha: str) -> Path:
     return layout.reports / "public-quotes" / f"{sha}.json"
 
 
-def _verify(raw: bytes) -> dict[str, Any]:
+def verify_receipt(raw: bytes) -> dict[str, Any]:
     """Recompute selection from normalized observations, never re-query a provider."""
     data: dict[str, Any] = strict_json_object(raw)
     attempts = [
@@ -55,7 +55,7 @@ def _verify(raw: bytes) -> dict[str, Any]:
 
 def save_review(layout: LakeLayout, review: dict[str, Any]) -> tuple[str, Path]:
     raw = canonical_json_bytes(review)
-    _verify(raw)
+    verify_receipt(raw)
     sha = sha256_bytes(raw)
     target = _path(layout, sha)
     layout.root.mkdir(parents=True, exist_ok=True)
@@ -71,4 +71,4 @@ def load_review(layout: LakeLayout, sha: str) -> dict[str, Any]:
     _, raw = read_regular_file_without_symlinks(_path(layout, sha))
     if sha256_bytes(raw) != sha:
         raise ValueError("quote receipt digest mismatch")
-    return _verify(raw)
+    return verify_receipt(raw)
