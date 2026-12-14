@@ -128,13 +128,21 @@ def _amount(value: object) -> str | None:
 
 
 def _page(
-    client: httpx.Client, provider: str, fields: tuple[str, ...], day: date, page: int
+    client: httpx.Client,
+    provider: str,
+    fields: tuple[str, ...],
+    day: date,
+    page: int,
+    *,
+    report: str | None = None,
+    page_size: int | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
+    size = _PAGE_SIZE if page_size is None else page_size
     params = {
-        "reportName": REPORTS[provider],
+        "reportName": REPORTS[provider] if report is None else report,
         "columns": ",".join(fields),
         "filter": f"""(REPORT_DATE='{day.isoformat()}')(SECURITY_TYPE_CODE in ("058001001","058001008"))""",
-        "pageSize": str(_PAGE_SIZE),
+        "pageSize": str(size),
         "pageNumber": str(page),
         "sortColumns": "SECUCODE",
         "sortTypes": "1",
@@ -164,8 +172,8 @@ def _page(
         or type(pages) is not int
         or type(rows) is not list
         or not 0 < n <= _PAGE_SIZE * _MAX_PAGES
-        or not page <= pages == (n + _PAGE_SIZE - 1) // _PAGE_SIZE
-        or len(rows) != min(_PAGE_SIZE, n - (page - 1) * _PAGE_SIZE)
+        or not page <= pages == (n + size - 1) // size
+        or len(rows) != min(size, n - (page - 1) * size)
     ):
         raise ValueError("incomplete annual page")
     return n, rows
