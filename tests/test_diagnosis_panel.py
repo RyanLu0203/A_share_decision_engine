@@ -113,6 +113,11 @@ def test_market_replay_cached_bars_partial_inputs_and_tampering(layout, monkeypa
     assert sum(n["stage"] == "CACHED" for n in following) == 59
     rebuilt = market.load_panel(layout.reports, new)
     assert len(rebuilt.rates) == 1 and len(following[-1]["errors"]) == 2
+    failed = [n for n in following if n["stage"] == "FAILED"]
+    assert len(failed) == 2 and all(
+        n["error"] == "TIMEOUT" and not n["provisional"] for n in failed
+    )
+    assert all(not n["error"] for n in following if n["stage"] == "PREVIEW")
     meta = read_report(layout.reports, market.PANELS, ref)
     for corrupt in (
         {"days": panel.days[1:]},

@@ -139,6 +139,7 @@ const Center = (() => {
       <strong>${num(plot.at(-1), 2)}</strong> ${signed(medianReturn(), 2)}
       ${sparkHero(plot)}<div><small>${shortDay(m.days[0])}</small><small>${num(m.complete)} 只完整样本</small><small>${shortDay(m.day)}</small></div></div></section>
       ${stale() ? tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn") : ""}
+      ${m.issues.length ? tip("市场评分暂停。" + esc(m.issues.join("。")) + "。", "warn") : ""}
       <section class="panel lensWeather">
        ${tile("当日上涨占比", pct(m.dailyUp, 1), num(m.quoted) + " 只有效行情")}
        ${tile("20 日均线上方", pct(m.breadth20, 1), "五个交易日前 " + pct(m.priorBreadth, 1))}
@@ -599,6 +600,7 @@ const Center = (() => {
             : ""
       }
       <h3>市场与外部环境</h3><code>${esc(L.panel)}</code>
+      ${market.issues.length ? list(market.issues, "flag") : ""}
       <details><summary>交易日、日行情与利率 · ${L.sources.length} 项</summary>${sourceList(L.sources)}</details>
       <p>同日美债数据不用于 A 股收盘判断。宏观卡片展示前一 A 股交易日的美国本地值。来源失败不会自动填零。</p>
       ${go("sources", "月报来源与研究档案 " + icon("go", 15))}</div>`,

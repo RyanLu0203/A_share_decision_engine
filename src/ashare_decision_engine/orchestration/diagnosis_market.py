@@ -176,7 +176,8 @@ def capture(
     def register(entry: Row) -> None:
         ref = save_receipt(root, f"{folder}/{OBS}", entry).stem
         notices.append(_note(entry, ref))
-        emit({"stage": "PREVIEW", "provisional": True, **notices[-1]})
+        valid = entry["error"] is None
+        emit({"stage": "PREVIEW" if valid else "FAILED", "provisional": valid, **notices[-1]})
 
     for month in _months(until):
         for a in race_quotes(tuple(CALENDAR_ENDPOINTS), "", month, timeout_seconds=12, fetch=fetch):

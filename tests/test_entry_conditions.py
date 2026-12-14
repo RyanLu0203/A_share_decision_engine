@@ -110,6 +110,24 @@ def test_cross_section_is_dated_and_external_observation_is_lagged(fixture):
         signals.compute([stocks[0], stocks[0]], panel, {}, frozenset())
 
 
+def test_rate_outage_is_named_and_conflicting_status_never_bypasses_review(fixture, candidate):
+    base, panel, _, _ = fixture
+    stock = candidate[0]
+    sym = stock["id"]
+    names = panel.names | {sym: ["*ST样本", "1"]}
+    c = signals.compute(base["stocks"], replace(panel, rates={}, names=names), {}, frozenset())
+    m = c["market"]
+    assert m["score"] is None and m["breadth20"] is not None
+    assert m["issues"] == [f"未取得中债 10 年期收益率 {d}" for d in [panel.day, panel.days[-6]]]
+    candidate[3] = m
+    out = evaluate(*candidate)
+    assert out["state"] == "UNVERIFIED" and set(m["issues"]) <= set(out["gaps"])
+    assert any("择时证据可核" in x for x in out["gaps"])
+    candidate[1] = c["rows"][sym]
+    out = evaluate(*candidate)
+    assert out["state"] == "VETO" and any("BaoStock" in x for x in out["gaps"])
+
+
 def test_value_does_not_override_timing_or_risk(candidate):
     s, r, _, _, _, d = candidate
     good = evaluate(*candidate)

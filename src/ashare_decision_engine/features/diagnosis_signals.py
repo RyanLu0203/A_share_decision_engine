@@ -110,6 +110,14 @@ def _market(rows: list[Row], panel: Panel) -> Row:
     b60 = 100 * fmean(t["checks"][3] for t in tech) if valid else None
     past = 100 * fmean(t["aboveEarlier"] for t in tech) if valid else None
     up = 100 * sum(v > 0 for v in quoted) / len(quoted) if len(quoted) >= MIN_PEERS else None
+    issues = []
+    if not valid:
+        issues.append(f"市场走势覆盖不足 {len(tech)} / {len(rows)} 家")
+    if pe is None:
+        issues.append(f"正市盈率样本低于 {MIN_PEERS} 家")
+    for observation, day in ((cn, panel.day), (lag, panel.days[-6])):
+        if observation is None:
+            issues.append(f"未取得中债 10 年期收益率 {day}")
     score = None
     if valid and None not in (b20, b60, gap, cn, lag):
         assert (
@@ -139,6 +147,7 @@ def _market(rows: list[Row], panel: Panel) -> Row:
         us=rate("us_treasury", -2, "us_10y_pct"),
         usShort=rate("us_treasury", -2, "us_2y_pct"),
         score=score,
+        issues=issues,
         median20=median(t["return20"] for t in tech) if valid else None,
     )
 
@@ -189,13 +198,26 @@ def _daily_row(base: Row, panel: Panel) -> Row:
     corr = panel.names.get(sym)
     name = last[5]
     issues = []
-    if not name or not corr or not base["name"]:
-        issues.append("简称或交易状态缺失")
-    elif len({_normalized(name), _normalized(corr[0]), _normalized(base["name"])}) != 1:
-        issues.append("证券简称与月末或另一来源不一致")
+    if not name:
+        issues.append(f"东方财富缺少证券简称 {panel.day}")
+    if not corr:
+        issues.append(f"BaoStock 缺少简称与交易状态 {panel.day}")
+    if not base["name"]:
+        issues.append("缺少月末简称")
+    if (
+        name
+        and corr
+        and base["name"]
+        and len({_normalized(name), _normalized(corr[0]), _normalized(base["name"])}) != 1
+    ):
+        issues.append(f"证券简称不一致 · 月末 {base['name']} · 东方财富 {name} · BaoStock {corr[0]}")
     if close is None or change is None:
         issues.append("当日行情不全")
-    risk_label = bool(name and re.search(r"^(?:[NS]?[*]?ST|退)|退市|退$", _normalized(name)))
+    risk_label = any(
+        re.search(r"^(?:[NS]?[*]?ST|退)|退市|退$", _normalized(label))
+        for label in (name, corr[0] if corr else None)
+        if label
+    )
     if risk_label:
         issues.append("当期简称含风险标识")
     if corr and corr[1] != "1":

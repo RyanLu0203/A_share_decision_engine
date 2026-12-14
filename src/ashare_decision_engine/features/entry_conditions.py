@@ -233,12 +233,16 @@ def evaluate(base: Row, row: Row, sector: Row, market: Row, month: str, detail: 
         gaps.append("成交额历史不足二十日")
     if not tech:
         gaps.append("缺少连续六十日涨跌幅")
-    if market["score"] is None or sector["momentum"] is None:
-        gaps.append("大盘或行业可比样本不足")
+    if market["score"] is None:
+        gaps.extend(market["issues"] or ["市场环境证据不全"])
+    if sector["momentum"] is None:
+        gaps.append("行业动量的可比样本不足")
     if value["score"] is None:
         gaps.append("估值、质量、成长或行业数据不全")
     if detail and timing["known"] < RULES["minimumTimingWeight"]:
-        gaps.append("资金证据覆盖不足")
+        gaps.append(
+            f"择时证据可核 {timing['known']} / {timing['total']} 份，至少需要 {RULES['minimumTimingWeight']} 份"
+        )
     gaps = list(dict.fromkeys(gaps + checks))
     waiting = []
     if not base["selected"]:
