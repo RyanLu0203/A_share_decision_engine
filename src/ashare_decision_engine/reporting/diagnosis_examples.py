@@ -89,3 +89,64 @@ def examples(base: Row) -> tuple[Panel, dict[str, Row]]:
         },
     )
     return panel, details
+
+
+def example_charts(data: Row) -> dict[str, Row]:
+    """Make visibly fictional OHLC only inside the explicit sample presentation."""
+    import calendar
+
+    from ashare_decision_engine.features.diagnosis_candles import Bar, pivot_levels
+
+    if not data["sample"]:
+        raise ValueError("only a fictional center may generate example prices")
+    center = data["center"]
+    days = center["market"]["days"]
+    first = date.fromisoformat(days[0])
+    output = {}
+
+    def bar(stamp: str, op: float, cl: float) -> Bar:
+        return [stamp, op, round(max(op, cl) * 1.012, 2), round(min(op, cl) * 0.988, 2), cl]
+
+    def group(bars: list[Bar], size: int) -> list[Bar]:
+        result: dict[str, list[Bar]] = {}
+        for b in bars:
+            result.setdefault(b[0][:size], []).append(b)
+        return [
+            [
+                g[-1][0],
+                g[0][1],
+                max(b[2] for b in g),
+                min(b[3] for b in g),
+                g[-1][4],
+            ]
+            for g in result.values()
+        ]
+
+    for i, (sym, row) in enumerate(center["rows"].items()):
+        if not sym.startswith("DEMO"):
+            raise ValueError("cannot synthesize real stock candles")
+        index = row["tech"]["index"]
+        prices = [round(level * row["close"] / index[-1], 2) for level in index]
+        daily = [bar(d, prices[max(0, j - 1)], prices[j]) for j, d in enumerate(days)]
+        monthly = []
+        prior = prices[0]
+        for offset in range(1, 121):
+            year, m = divmod(first.year * 12 + first.month - 1 - offset, 12)
+            last = date(year, m + 1, calendar.monthrange(year, m + 1)[1])
+            op = round(prices[0] * (1 + 0.12 * math.sin(i + offset / 4) + 0.003 * offset), 2)
+            monthly.append(bar(last.isoformat(), op, prior))
+            prior = op
+        monthly = monthly[::-1] + group(daily, 7)
+        periods = {"day": daily, "month": monthly, "year": group(monthly, 4)}
+        output[sym] = {
+            k: dict(
+                bars=bars,
+                attribution=["sample"] * len(bars),
+                available=len(bars),
+                levels=pivot_levels(bars),
+                current=True,
+                skipped=[],
+            )
+            for k, bars in periods.items()
+        }
+    return output

@@ -21,6 +21,7 @@ from ashare_decision_engine.reporting.diagnosis_evidence import (
     verified,
 )
 from ashare_decision_engine.reporting.diagnosis_examples import examples
+from ashare_decision_engine.reporting.diagnosis_research import attach, references
 from ashare_decision_engine.storage._decision_snapshot_io import (
     canonical_json_bytes,
     require_sha256,
@@ -78,6 +79,8 @@ def compose(
     caps: str | None = None,
     panel: str | None = None,
     reviews: list[str] | None = None,
+    contexts: list[str] | None = None,
+    sentiments: list[str] | None = None,
 ) -> Row:
     """Pin all clocks separately. Day describes observed prices, never historic availability."""
     if (sample and (panel or reviews)) or (not sample and not panel):
@@ -96,7 +99,8 @@ def compose(
             details[symbol] = load_detail(layout, sha, days=observed.days[-20:], symbol=symbol)
     else:
         raise ValueError("market panel required")
-    return _assemble_center(layout, base, observed, details)
+    data = _assemble_center(layout, base, observed, details)
+    return attach(layout, data, contexts or [], sentiments or [])
 
 
 def _assemble_center(
@@ -131,7 +135,10 @@ def refresh(layout: LakeLayout, data: Row, panel: str) -> Row:
     if observed.day < old["market"]["day"]:
         raise ValueError("calendar moved backwards")
     details = old["details"] if observed.days == old["market"]["days"] else {}
-    return _assemble_center(layout, dict(data), observed, details)
+    refreshed = _assemble_center(layout, dict(data), observed, details)
+    if old["panel"] == observed.digest and "research" in old:
+        refreshed["center"]["research"] = old["research"]
+    return refreshed
 
 
 def inputs(data: Row) -> Row:
@@ -146,6 +153,7 @@ def inputs(data: Row) -> Row:
         caps=refs.get("diagnosis-caps"),
         panel=c["panel"],
         reviews=sorted(d["sha"] for d in c["details"].values()),
+        **references(c),
     )
 
 
@@ -199,6 +207,25 @@ def build_center(layout: LakeLayout, data: Row) -> tuple[Path, Path]:
     return html, receipt
 
 
+def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
+    if sha256_bytes(render(data)) == expected:
+        return True
+    # V1.2 used the same model but a different presentation. Verify its exact static
+    # template and the recomputed escaped payload, without trusting arbitrary HTML.
+    if data["center"].get("research"):
+        return False
+    prior = verified(layout.reports / GROUP / f"{expected}.html", expected)
+    safe = (
+        canonical_json_bytes(data)
+        .replace(b"<", b"\\u003c")
+        .replace(b">", b"\\u003e")
+        .replace(b"&", b"\\u0026")
+    )
+    return prior.count(safe) == 1 and sha256_bytes(prior.replace(safe, b"{{DATA}}")) == (
+        "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"
+    )
+
+
 def restore(layout: LakeLayout, receipt: str, *, replay: bool = False) -> Row:
     meta = read_report(layout.reports, GROUP, receipt)
     if meta["version"] != VERSION or meta["policy"] != RULES:
@@ -215,7 +242,7 @@ def restore(layout: LakeLayout, receipt: str, *, replay: bool = False) -> Row:
         sha256_bytes(canonical_json_bytes(data)) != meta["archive"]
         or meta != {**summary(data), "archive": meta["archive"], "html": meta["html"]}
         or any(data["center"].get(k) is not False for k in PERMISSIONS)
-        or (replay and sha256_bytes(render(data)) != meta["html"])
+        or (replay and not _matches_view(layout, data, meta["html"]))
     ):
         raise ValueError("diagnosis archive did not replay")
     return data

@@ -107,6 +107,9 @@ def activity(row: Row, detail: Row | None) -> Row:
                 )
                 / sum(recent)
             )
+            # Multiplying a sum by 100 before division can round a true 100% up one ULP.
+            if share == math.nextafter(100.0, math.inf):
+                share = 100.0
             participation = share
         if set(flow) == set(days[-5:]):
             main = sum(float(flow[d]["main_net_cny"]) for d in days[-5:])

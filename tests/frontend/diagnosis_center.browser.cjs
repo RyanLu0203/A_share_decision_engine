@@ -53,6 +53,11 @@ async function exercise(browser, file) {
     };
   });
   await fits();
+  await find("#shortlists").waitFor();
+  assert.equal(await find(".focusBox").count(), 2);
+  await click("lensFilter", "WAIT");
+  await fits();
+  await click("lensFilter", "PAPER");
   if (ready > 6) {
     await click("lensMore");
     assert.equal(await find(".lensList [data-stock]").count(), Math.min(26, ready));
@@ -65,6 +70,27 @@ async function exercise(browser, file) {
   assert.match(await find(".lensHead").innerText(), new RegExp(symbol));
   await click("star", symbol);
   assert.equal(await find(".lensDimensions button").count(), 7);
+  for (const period of ["day", "month", "year"]) {
+    await click("lensChart", period);
+    const available = await page.evaluate(
+      (period) => Candles.part(U.byId.get(S.id), period)?.bars.length || 0,
+      period,
+    );
+    if (available) {
+      await find("#ohlcChart [data-bar]").first().waitFor();
+      assert.equal(
+        await find("#ohlcChart [data-bar]").count(),
+        Math.min(available, { day: 60, month: 36, year: 50 }[period]),
+      );
+      assert.doesNotMatch(await find("#ohlcChart").innerHTML(), /NaN|undefined|Infinity/);
+      await find("#ohlcChart").press("ArrowLeft");
+      await fits();
+    }
+  }
+  await click("lensTab", "news");
+  assert.equal(await find('[data-action="lensAnalyze"]').count(), 0);
+  await fits();
+  await click("lensTab", "overview");
   await click("lensChart", "relative");
   await find(".lensPlot .graph").first().waitFor();
   await click("lensFund");
@@ -111,7 +137,7 @@ async function exercise(browser, file) {
     await find(".lensHero").waitFor();
     await fits();
     await search(symbol);
-    for (const tab of ["overview", "scores", "events"]) {
+    for (const tab of ["overview", "scores", "events", "news"]) {
       await click("lensTab", tab);
       await fits();
     }

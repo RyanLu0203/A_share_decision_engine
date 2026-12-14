@@ -44,8 +44,21 @@ def render(data: Row, *, session: str | None = None) -> bytes:
         template = template.replace("connect-src 'none'", "connect-src 'self'")
         data = {**data, "session": session}
     if "center" in data:
-        css += "\n" + (root / "diagnosis_center.css").read_text(encoding="utf-8")
-        extras = ["diagnosis_center.js"]
+        from ashare_decision_engine.features.diagnosis_focus import focus
+
+        data = {**data, "focus": focus(data)}
+        if data["sample"]:
+            from ashare_decision_engine.reporting.diagnosis_examples import example_charts
+
+            data["focus"]["examples"] = example_charts(data)
+        for name in ("diagnosis_center.css", "diagnosis_research.css"):
+            css += "\n" + (root / name).read_text(encoding="utf-8")
+        extras = [
+            "diagnosis_focus.js",
+            "diagnosis_candles.js",
+            "diagnosis_news.js",
+            "diagnosis_center.js",
+        ]
         if session is not None:
             extras.append("diagnosis_online.js")
         modules[-1:-1] = [(root / name).read_text(encoding="utf-8") for name in extras]

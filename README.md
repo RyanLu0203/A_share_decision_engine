@@ -8,18 +8,18 @@
 
 | 从这里开始 | 入口 |
 |---|---|
-| 查一只股票 | [V1.2 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 代码或简称搜索、并发核对、价值与择时双评分、风险否决及来源回放 |
+| 查一只股票 | [V1.3 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、支撑压力、双评分、可选新闻情绪和来源回放 |
 | 看月末组合 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
 | 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
 | 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
 | 估值研究 | [月末主板估值对照与回放](docs/MONTHLY_VALUATION.md) · [公开年报及行业补采](docs/MONTHLY_VALUATION.md#public-annual) · [财务质量、风险与名单对照](docs/FINANCIAL_QUALITY.md) · [估值与质量五组回测](docs/JOINT_BACKTEST.md) · [C 组技术择时与回撤](docs/TIMING_STUDY.md) · [市场状态与减仓后回补 V2](docs/REGIME_STUDY.md) · [宏观环境与市场估值 V3](docs/MACRO_STUDY.md) · [市场情绪与资金行为 V4](docs/FLOW_STUDY.md) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
-| 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
+| 查实现与验收范围 | [诊股架构图、模块算法与路线图](docs/DIAGNOSIS_ROADMAP.md) · [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
 ### 直接体验单股诊断
 
-运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验搜索、七项诊断、评分拆解、自选和报告导出。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
+运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、价格图、七项诊断、评分拆解、自选和报告导出。体验版不需要密钥。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
 
 ```bash
 uv run --locked --no-dev ashare-decision diagnose build --sample
@@ -889,7 +889,7 @@ code edits before that rollout gate can close.
 research-only evidence workflow. The request pins one exact P3 announcement projection and can
 optionally pin the corresponding P9 daily bundle. Neither workflow overwrites that daily report,
 mutates the daily run journal nor supplies P8 weights. These offline commands never invoke a
-model; the separate opt-in `deepseek-extract` command can make one paid request per invocation.
+model; the separate opt-in `deepseek-extract` command can make one paid request per invocation. The independent [diagnosis workspace](docs/SINGLE_STOCK_DIAGNOSIS.md) offers a separately confirmed public-title classifier with zero scoring weight. It does not grant P10 acceptance.
 
 Original locally supplied bytes must match the P3 document SHA-256 and size. Retaining them
 requires a separate user-attested retention reference; the source's metadata-access evidence

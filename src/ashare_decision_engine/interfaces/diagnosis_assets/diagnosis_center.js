@@ -1,4 +1,4 @@
-/* The V1.2 search and diagnosis routes. All modeled results are calculated in Python. */
+/* The V1.3 search and diagnosis routes. All modeled results are calculated in Python. */
 const Center = (() => {
   const L = D.center,
     market = L.market,
@@ -24,7 +24,7 @@ const Center = (() => {
     active = {},
     recent = [],
     errors = {};
-  const view = { tab: "overview", chart: "trend", scope: "examples" };
+  const view = { tab: "overview", chart: "day", scope: "examples" };
   let displayCount = 6;
   const stored = () => Object.keys(L.details);
   const statusTag = (r) => tag(...states[r.state]);
@@ -43,10 +43,13 @@ const Center = (() => {
       () => {
         if (!stale()) return;
         if (S.page === "stock") patch(S.id);
+        if (S.page === "find") FocusLists.patch(true);
         if (S.page === "find" && !$(".lensExpiry"))
           $(".lensHero")?.insertAdjacentHTML(
             "afterend",
-            '<div class="lensExpiry">' + tip("本期收盘诊断已归档，请重新启动联网版。", "warn") + "</div>",
+            '<div class="lensExpiry">' +
+              tip("本期收盘诊断已归档，请重新启动联网版。", "warn") +
+              "</div>",
           );
       },
       Math.max(0, Math.min(remaining + 250, 2147483647)),
@@ -74,7 +77,7 @@ const Center = (() => {
   function enter(id) {
     S.monthly = false;
     view.tab = "overview";
-    view.chart = "trend";
+    view.chart = D.session || Candles.part(U.byId.get(id)) ? "day" : "trend";
     const i = recent.indexOf(id);
     if (i >= 0) recent.splice(i, 1);
     recent.unshift(id);
@@ -82,6 +85,7 @@ const Center = (() => {
   }
   function patch(id) {
     if (S.page === "find") {
+      FocusLists.patch(stale());
       const tr = $$(".lensList [data-stock]").find((row) => row.dataset.stock === id);
       if (tr) {
         tr.cells[3].textContent = score(R[id].value);
@@ -95,15 +99,18 @@ const Center = (() => {
     $("#tip").hidden = true;
     $("#content").innerHTML = stockPage();
     drawCharts();
+    Candles.mount();
   }
-  function scope() {
-    const ready = stored().length ? stored() : Object.keys(R);
+  function scopeExamples(ready) {
     const examples = [];
-    for (const k of ["WAIT", "WATCH", "VETO", "SPECIAL", "UNVERIFIED", "PAPER"]) {
+    for (const k of ["PAPER", "WAIT", "VETO", "SPECIAL", "UNVERIFIED", "WATCH"]) {
       const found = ready.find((id) => R[id].state === k);
       if (found) examples.push(found);
     }
-    const ids = Array.from(new Set([...examples, ...ready]));
+    return Array.from(new Set([...examples, ...ready]));
+  }
+  function scope() {
+    const ids = scopeExamples(stored().length ? stored() : Object.keys(R));
     return view.scope === "recent" ? recent : view.scope === "watch" ? S.watch : ids;
   }
   const curves = U.stocks.map((r) => daily[r.id].tech?.index).filter(Boolean);
@@ -117,7 +124,9 @@ const Center = (() => {
       : offline
         ? `${num(m.total)} 只基础报告 · ${known.length} 只附逐股核对记录`
         : "选定股票后并发核对公开行情、估值、两融、资金与公告。";
-    const pres = known.length ? known.slice(0, 4) : U.auto.slice(0, 4).map((r) => r.id);
+    const pres = known.length
+      ? scopeExamples(known).slice(0, 4)
+      : U.auto.slice(0, 4).map((r) => r.id);
     const rows = t
       .slice(0, displayCount)
       .map((id) => {
@@ -128,7 +137,8 @@ const Center = (() => {
             <td>${score(r.value)}</td><td>${score(r.timing)}</td><td>${active[id] ? tag("核对中", "warn") : errors[id] ? tag("核对失败", "warn") : statusTag(r)}</td><td>${star(s)}</td></tr>`;
       })
       .join("");
-    const tile = (name, val, note) => `<div><small>${name}</small><b>${val}</b><p>${note}</p></div>`;
+    const tile = (name, val, note) =>
+      `<div><small>${name}</small><b>${val}</b><p>${note}</p></div>`;
     return `<section class="lensHero"><div class="lensQuestion">
       <div class="lensStamp">${D.sample ? "虚构样本" : offline ? "离线快照" : "本机查询"}<i></i>${day(m.day)} 收盘</div>
       <h1>这只股票，值得入场吗？</h1>
@@ -140,6 +150,7 @@ const Center = (() => {
       ${sparkHero(plot)}<div><small>${shortDay(m.days[0])}</small><small>${num(m.complete)} 只完整样本</small><small>${shortDay(m.day)}</small></div></div></section>
       ${stale() ? tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn") : ""}
       ${m.issues.length ? tip("市场评分暂停。" + esc(m.issues.join("。")) + "。", "warn") : ""}
+      ${FocusLists.show(stale())}
       <section class="panel lensWeather">
        ${tile("当日上涨占比", pct(m.dailyUp, 1), num(m.quoted) + " 只有效行情")}
        ${tile("20 日均线上方", pct(m.breadth20, 1), "五个交易日前 " + pct(m.priorBreadth, 1))}
@@ -219,7 +230,8 @@ const Center = (() => {
                     ? "已更新核对记录"
                     : "已附核对记录";
     const block = progress || failure;
-    const disputed = d?.conflicts?.close_cny || r.gaps.some((x) => x.includes("收盘价与市场样本不符"));
+    const disputed =
+      d?.conflicts?.close_cny || r.gaps.some((x) => x.includes("收盘价与市场样本不符"));
     const canPaper = r.state === "PAPER" && !block && !old && s.paper;
     const badge = block
       ? tag(mode, "warn")
@@ -269,10 +281,10 @@ const Center = (() => {
       ${failure ? tip("下方仅保留上次存档，新的判断已暂停。", "warn") : ""}
       ${!saved && !block && offline && !D.sample ? tip("离线包未包含该股的逐股证据。用本机联网版搜索同一代码，可核对行情、订单资金、融资与公告。", "warn") : ""}
     </section>
-    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", scores: "评分拆解", events: "资金与公告" }, view.tab)}
+    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", scores: "评分拆解", events: "资金与公告", news: "新闻情绪" }, view.tab)}
       <div class="actions">${button("lensMonthly", "月末财报 " + icon("right", 14), "", "link")}${canPaper ? button("lensTrial", "查看月末试算", "", "btn secondary") : ""}</div>
     </div>
-    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : events()}
+    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : view.tab === "news" ? Stories.show(s) : events()}
     <section class="lensMeta"><span>${L.policy.version}　·　${day(D.date)} 股票池　·　${days.length} 个交易日　·　研究观察</span><div class="actions">${button("lensMethod", "规则与局限", "", "link")}${button("print", "打印当前页", "", "link")}</div></section>`;
   }
   function progressText(p) {
@@ -329,8 +341,7 @@ const Center = (() => {
     const invalid =
       "若财务门槛、正常交易状态或流动性不再满足，暂停模拟。跌破 20 日线或择时下界低于 65 分时重新评估。";
     return `<div class="lensAnalysis">
-      <section class="panel lensPlot">${cardTitle(trendText(t), "相对走势 · 首日为 100", seg("lensChart", { trend: "趋势", relative: "对比" }, view.chart))}
-        ${legend(lines)}${chart(m.days, lines, { height: 202 })}
+      <section class="panel lensPlot">${Candles.panel(s, view.chart, lines)}
         <div class="lensTech">${[
           ["5 日涨跌", signed(t?.return5)],
           ["20 日涨跌", signed(t?.return20)],
@@ -340,7 +351,7 @@ const Center = (() => {
           .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`)
           .join("")}</div>
       </section>
-      <section class="panel lensReasons">${cardTitle("支持与限制", "", button("lensScores", "看评分 " + icon("right", 14), "", "link"))}
+      <section class="panel lensReasons">${cardTitle("支持与限制", trendText(t), button("lensScores", "看评分 " + icon("right", 14), "", "link"))}
        <h3>有利证据</h3>${list(evidence.slice(0, 3).length ? evidence.slice(0, 3) : ["当前可核对的支持证据不足"], "")}
        <h3>${wait.length ? "仍需核对或等待" : "何时失效"}</h3>${list(wait.length ? wait : [invalid], "flag")}
       </section></div>
@@ -352,7 +363,7 @@ const Center = (() => {
         ${tile("行业环境", num(g.momentum, 1) + " 分", `行业动量 · 20 日涨跌 ${signed(g.median20, 1)}<br>基本面景气 ${num(g.climate, 1)}`)}
         ${tile("技术趋势", t ? t.score + " 分" : "缺数", `MA20 ${match(t?.checks[0])}<br>MA60 ${match(t?.checks[3])}`)}
         ${tile("资金行为", moneyScore, `上涨日成交占比 ${pct(f.share, 1)}<br>融资变化 ${signed(f.marginChange, 1)}`, "lensEvents")}
-        ${tile("事件与情绪", d?.disclosures ? d.disclosures.length + " 条公告" : "待核对", `市场上涨 ${pct(m.dailyUp, 1)}<br>新闻语义未计分`, "lensEvents")}
+        ${tile("事件与情绪", Stories.mini(s.id), `市场上涨 ${pct(m.dailyUp, 1)}<br>标题情绪独立展示`, "lensNews")}
         <div class="lensDimension lensReset"><div>失效条件</div><p>${invalid}</p></div>
       </div></section>`;
   }
@@ -485,7 +496,7 @@ const Center = (() => {
        </section></div>
        <section class="panel">${cardTitle("近七个自然日公告", "巨潮资讯 · 仅索引及标题风险词复核，未读取正文", tag("新闻语义不计分"))}
        ${d.disclosures?.length ? d.disclosures.map((a) => `<article class="lensEvent"><small>${day(a.day)}</small><b>${esc(a.title)}</b>${a.url?.startsWith("https://static.cninfo.com.cn/finalpage/") ? `<a target="_blank" rel="noopener noreferrer" href="${esc(a.url)}">查看原文 ↗</a>` : ""}</article>`).join("") : tip(d.disclosures === null ? "公告索引未取得，无法确认是否有重大事项。" : D.sample ? "虚构示范，未查询公告。" : "索引查询成功，在可核对窗口内没有返回公告。该结果不能排除其他事件。")}
-       <p class="lensLegend">交易情绪参考市场上涨占比、行业扩散和量价配合。公告与新闻没有情绪分。发布日尚未结束时会排除当天的公告。</p></section>`;
+       <p class="lensLegend">交易情绪参考市场上涨占比、行业扩散和量价配合。公告与新闻情绪不参与双评分。发布日尚未结束时会排除当天的公告。</p></section>`;
   }
 
   function guide() {
@@ -524,7 +535,7 @@ const Center = (() => {
       ],
     ];
     modal(
-      "诊断方法 · V1.2",
+      "诊断方法 · V1.3",
       `<div class="lensDocs">${sections.map(([k, t]) => `<h3>${k}</h3><p>${t}</p>`).join("")}<code>${esc(L.policy.version)}</code></div>`,
     );
   }
@@ -568,7 +579,8 @@ const Center = (() => {
           )
           .join("")
       : "";
-    const margins = d && !D.sample ? Object.entries(d.margin).map(([day, a]) => ({ ...a, day })) : [];
+    const margins =
+      d && !D.sample ? Object.entries(d.margin).map(([day, a]) => ({ ...a, day })) : [];
     const held = links[S.id]?.receipt;
     modal(
       "数据来源与核对记录",
@@ -599,6 +611,7 @@ const Center = (() => {
             ? "<p>没有载入这只股票的逐股核对回执。</p>"
             : ""
       }
+      ${s ? Stories.audit(s.id) : ""}
       <h3>市场与外部环境</h3><code>${esc(L.panel)}</code>
       ${market.issues.length ? list(market.issues, "flag") : ""}
       <details><summary>交易日、日行情与利率 · ${L.sources.length} 项</summary>${sourceList(L.sources)}</details>
@@ -617,7 +630,8 @@ const Center = (() => {
       month: D.date,
       annualPeriod: D.period,
       status: titles[r.state],
-      time: d && Date.parse(d.decision_time) > Date.parse(L.observed) ? d.decision_time : L.observed,
+      time:
+        d && Date.parse(d.decision_time) > Date.parse(L.observed) ? d.decision_time : L.observed,
       marketObserved: L.observed,
       through: L.through,
       archived: stale(),
@@ -635,6 +649,15 @@ const Center = (() => {
       refs: D.refs,
       sources: [...L.sources, ...D.sources],
       detail: d || null,
+      research: Stories.get(s.id) || null,
+      contextStatus: Stories.pending[s.id]
+        ? "PENDING"
+        : Stories.errors[s.id]
+          ? "ARCHIVED"
+          : Stories.get(s.id)
+            ? "PINNED"
+            : "NOT_LOADED",
+      viewVersion: "1.3",
       receipt: links[s.id]?.receipt || null,
       sample: D.sample,
       actionable: false,
@@ -652,6 +675,14 @@ const Center = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   function action(a, v) {
+    if (["lensFocusHelp", "lensPage", "lensFilter"].includes(a))
+      return FocusLists.action(a, v, stale());
+    if (a === "lensBatch") return FocusLists.batch();
+    if (a === "lensLevels") return Candles.method(U.byId.get(S.id), view.chart);
+    if (a === "lensZoom") Candles.zoom(view.chart, v);
+    if (a === "lensNews") view.tab = "news";
+    if (a === "lensAnalyze") return Stories.consent(S.id);
+    if (a === "lensConsent" && !offline && !stale()) return CenterNet.confirm(v);
     if (a === "lensInput") {
       $("#global").focus();
       return;
@@ -689,10 +720,12 @@ const Center = (() => {
     if (a === "lensLess") displayCount = view.scope === "examples" ? 6 : 10;
     if (a === "lensTab") view.tab = v;
     if (a === "lensChart") view.chart = v;
-    if (a === "lensScores" || a === "lensEvents") view.tab = a === "lensScores" ? "scores" : "events";
+    if (a === "lensScores" || a === "lensEvents")
+      view.tab = a === "lensScores" ? "scores" : "events";
     render();
     if (a === "lensLess") $(".lensList")?.scrollIntoView({ block: "start" });
-    if (a === "lensScores" || a === "lensEvents") $(".lensNav")?.scrollIntoView({ block: "start" });
+    if (a === "lensScores" || a === "lensEvents" || a === "lensNews")
+      $(".lensNav")?.scrollIntoView({ block: "start" });
   }
   return {
     home,
@@ -708,5 +741,6 @@ const Center = (() => {
     errors,
     provider,
     progressText,
+    stale,
   };
 })();

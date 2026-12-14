@@ -54,7 +54,7 @@ test("selection, membership, peer ties and gaps", () => {
   const u = M.prepare({ stocks: [a, b, c], days: ["A", "B", "C"] });
   assert.deepEqual(
     u.auto.map((r) => r.id),
-    ["B", "C"]
+    ["B", "C"],
   );
   assert.equal(u.counts.quoted, 2);
   assert.equal(u.counts.full, 2);
@@ -64,14 +64,14 @@ test("selection, membership, peer ties and gaps", () => {
   assert.equal(M.median([1, 2, 3, 4, null]), 2.5);
   assert.deepEqual(
     M.search(u.stocks, "示例 ｂ").map((r) => r.id),
-    ["B"]
+    ["B"],
   );
   const f = { sort: "score", sign: 1, pool: "all", term: "" };
   assert.equal(M.screen(u.stocks, f, []).at(-1).id, "C");
   assert.equal(M.screen(u.stocks, { ...f, min: 45 }, []).length, 2);
   assert.deepEqual(
     M.screen(u.stocks, { ...f, pool: "watch" }, ["B"]).map((r) => r.id),
-    ["B"]
+    ["B"],
   );
 });
 test("integer cents, fees, lot cliffs and caps", () => {
@@ -94,7 +94,9 @@ test("integer cents, fees, lot cliffs and caps", () => {
         assert.equal(p.left + p.amount + p.costs, p.cash);
         assert.ok(p.left >= 0.1 * p.cash);
         assert.ok(
-          p.lines.every((l) => l.total <= p.per && l.total <= 0.15 * p.cash && l.shares % 100 === 0)
+          p.lines.every(
+            (l) => l.total <= p.per && l.total <= 0.15 * p.cash && l.shares % 100 === 0,
+          ),
         );
       }
   for (const val of [NaN, 0, 10.05, Infinity, 100000001])
@@ -104,7 +106,11 @@ test("integer cents, fees, lot cliffs and caps", () => {
 });
 test("paper holding audit admits excluded stocks but blocks missing prices and duplicates", () => {
   const u = M.prepare({
-    stocks: [row("A", { status: "FAIL" }), row("B", { sector: "行业A" }), row("N", { price: null })],
+    stocks: [
+      row("A", { status: "FAIL" }),
+      row("B", { sector: "行业A" }),
+      row("N", { price: null }),
+    ],
     days: ["1", "2", "3"],
   });
   const audit = (items) => M.inspect(policy, u.byId, { cash: 1000, items });
@@ -128,7 +134,7 @@ test("paper holding audit admits excluded stocks but blocks missing prices and d
     audit([
       { id: "A", qty: 1 },
       { id: "A", qty: 1 },
-    ])
+    ]),
   );
   assert.throws(() => audit([{ id: "Z", qty: 1 }]));
   assert.throws(() => audit([{ id: "A", qty: 0 }]));
@@ -139,6 +145,94 @@ test("drawdown uses the initial mark, CSV protects formula prefixes", () => {
   assert.equal(curve[3], -50);
   assert.equal(
     M.csv([["=1", '+SUM("x")', -3, " -x", "@y", null]]),
-    '\ufeff"\'=1","\'+SUM(""x"")","-3","\' -x","\'@y",""'
+    '\ufeff"\'=1","\'+SUM(""x"")","-3","\' -x","\'@y",""',
   );
+});
+
+function loadResearch(file, name, globals) {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const path = require("node:path");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/ashare_decision_engine/interfaces/diagnosis_assets", file),
+    "utf8",
+  );
+  return vm.runInNewContext(source + "\n" + name, globals);
+}
+
+test("dated shortlist requires membership, a final matching review and the lower timing bound", () => {
+  const day = "2026-01-21";
+  const ids = [..."ABCDEFGHJKLMNOPQR"];
+  const details = Object.fromEntries(ids.map((symbol) => [symbol, { symbol, trade_date: day }]));
+  const reports = Object.fromEntries(
+    ids.map((id) => [
+      id,
+      {
+        dailyC: true,
+        monthlyC: true,
+        state: "PAPER",
+        veto: [],
+        gaps: [],
+        waiting: [],
+        value: { score: 85 },
+        timing: { low: 70, high: 88, known: 84 },
+      },
+    ]),
+  );
+  reports.B.timing.low = 59;
+  reports.C.value.score = 90;
+  reports.D.veto.push("halted");
+  reports.E.gaps.push("filing");
+  details.F.trade_date = "2026-01-20";
+  details.G.symbol = "I";
+  reports.H.timing.known = 43;
+  reports.J.monthlyC = false;
+  reports.K.dailyC = false;
+  reports.L.value.score = 42;
+  reports.M.timing.low = 73;
+  reports.N.state = "WAIT";
+  reports.N.waiting = ["trend"];
+  reports.N.timing.low = 40;
+  reports.O.waiting = ["pending"];
+  const D = {
+    focus: { monthly: ids.slice(0, -1).map((symbol) => ({ symbol })) },
+    center: {
+      details,
+      reports,
+      market: { day },
+      policy: { minTiming: 60, minValue: 65, minimumTimingWeight: 70 },
+    },
+  };
+  const lists = loadResearch("diagnosis_focus.js", "FocusLists", {
+    D,
+    Center: { active: { P: true }, errors: { Q: "incomplete" } },
+    exists: Number.isFinite,
+  });
+  assert.deepEqual([...lists.selected("PAPER")], ["M", "C", "A"]);
+  assert.deepEqual([...lists.selected("WAIT")], ["N"]);
+  // A lagging report must leave the list as soon as the market day changes.
+  D.center.market.day = "2026-01-22";
+  assert.deepEqual([...lists.selected("PAPER")], []);
+});
+
+test("no fabricated charts from a close-only detail or from another trading day", () => {
+  const s = { id: "DEMO1" },
+    bar = { open_cny: "10", high_cny: "13", low_cny: "9", close_cny: "12" };
+  const bars = { "2026-01-21": bar };
+  const center = {
+    market: { day: "2026-01-21" },
+    details: { DEMO1: { bars } },
+    rows: { DEMO1: { close: 12 } },
+  };
+  const charts = loadResearch("diagnosis_candles.js", "Candles", {
+    D: { center },
+    exists: Number.isFinite,
+  });
+  assert.equal(charts.part(s).bars.length, 1);
+  assert.equal(charts.part(s).levels, null);
+  for (const k of ["month", "year"]) assert.equal(charts.part(s, k), null);
+  center.market.day = "2026-01-22";
+  assert.equal(charts.part(s), null);
+  bars[center.market.day] = { close_cny: 12 };
+  assert.equal(charts.part(s), null);
 });

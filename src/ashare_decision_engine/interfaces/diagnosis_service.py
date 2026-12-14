@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from threading import Condition, Lock, Thread
 from time import monotonic
@@ -13,11 +15,13 @@ from time import monotonic
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
+from ashare_decision_engine.orchestration.diagnosis_context import collect_context
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
 from ashare_decision_engine.orchestration.diagnosis_market import last_cutoff
 from ashare_decision_engine.reporting.diagnosis_center import save_review
 from ashare_decision_engine.reporting.diagnosis_demo import render
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
+from ashare_decision_engine.reporting.diagnosis_research import research
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
 from ashare_decision_engine.storage.layout import LakeLayout
 
@@ -66,6 +70,15 @@ class ReviewCache:
         self.jobs: OrderedDict[str, _Job] = OrderedDict()
         self.lock = Lock()
 
+    def latest(self, symbol: str) -> Row | None:
+        with self.lock:
+            job = self.jobs.get(symbol)
+            if not job:
+                return None
+            with job.condition:
+                item = json.loads(job.updates[-1]) if job.updates else {}
+            return dict(item) if item.get("stage") == "FINAL" else None
+
     def _run(self, symbol: str, job: _Job) -> None:
         cached = False
         try:
@@ -105,8 +118,33 @@ class ReviewCache:
             return job.stream()
 
 
+class ContextCache(ReviewCache):
+    """Use independent jobs so a slow source cannot block the core assessment."""
+
+    def _run(self, symbol: str, job: _Job) -> None:
+        cached = False
+        try:
+            for event in collect_context(self.layout, self.data, symbol):
+                if event["stage"] == "FINAL":
+                    cached = any(not a["error"] for a in event["attempts"])
+                job.send(event)
+        except Exception:
+            job.send(dict(stage="ERROR", symbol=symbol, error="CONTEXT_UNAVAILABLE"))
+        finally:
+            with self.lock, job.condition:
+                job.complete = True
+                job.expires = monotonic() + CACHE_SECONDS if cached else 0.0
+                job.condition.notify_all()
+
+
 def create_center(
-    layout: LakeLayout, bundle: str, data: Row, *, port: int, network: bool
+    layout: LakeLayout,
+    bundle: str,
+    data: Row,
+    *,
+    port: int,
+    network: bool,
+    repo: Path | None = None,
 ) -> FastAPI:
     if network and data["sample"]:
         raise ValueError("fictional examples cannot be sent to public providers")
@@ -115,6 +153,9 @@ def create_center(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     raw = render(data, session=token)
     stock_cache = ReviewCache(layout, bundle, data)
+    context_cache = ContextCache(layout, bundle, data)
+    analyzed: dict[str, Row] = {}
+    consent_lock = Lock()
     headers = {
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
@@ -129,8 +170,7 @@ def create_center(
             raise HTTPException(403, "local only")
         return Response(content=raw, media_type="text/html", headers=headers)
 
-    @app.post("/local/review/{symbol}")
-    def review(symbol: str, request: Request) -> StreamingResponse:
+    def authorize(symbol: str, request: Request) -> None:
         h = request.headers
         if (
             not token
@@ -144,10 +184,93 @@ def create_center(
             raise HTTPException(404, "outside this universe")
         if last_cutoff(datetime.now(UTC)) > date.fromisoformat(data["center"]["through"]):
             raise HTTPException(409, "refresh the market panel first")
+
+    @app.post("/local/review/{symbol}")
+    def review(symbol: str, request: Request) -> StreamingResponse:
+        authorize(symbol, request)
         return StreamingResponse(
-            stock_cache.get(symbol, h.get("x-refresh") == "1"),
+            stock_cache.get(symbol, request.headers.get("x-refresh") == "1"),
             media_type="application/x-ndjson",
             headers=headers,
         )
+
+    def bind(symbol: str, digest: str) -> Row:
+        base = data["center"]
+        packet = stock_cache.latest(symbol)
+        detail = packet["detail"] if packet else base["details"].get(symbol)
+        record = research(layout, data, symbol, digest, detail)
+        record["detail"] = detail["sha"] if detail else None
+        fingerprint = record["news"]["fingerprint"]
+        prior = base.get("research", {}).get(symbol, {}).get("sentiment", {})
+        if prior.get("fingerprint") == fingerprint:
+            record["sentiment"] = prior
+        if fingerprint in analyzed:
+            record["sentiment"] = analyzed[fingerprint]
+        return record
+
+    def stream(symbol: str, events: Iterator[bytes]) -> Iterator[bytes]:
+        try:
+            for raw_line in events:
+                event = json.loads(raw_line)
+                if event["stage"] == "FINAL":
+                    record = bind(symbol, event["receipt"])
+                    yield _line(dict(stage="FINAL", symbol=symbol, research=record))
+                else:
+                    yield raw_line
+        except Exception:
+            yield _line(dict(stage="ERROR", symbol=symbol, error="CONTEXT_UNAVAILABLE"))
+
+    @app.post("/local/context/{symbol}")
+    def context(symbol: str, request: Request) -> StreamingResponse:
+        authorize(symbol, request)
+        if request.headers.get("x-rebind") == "1":
+            event = context_cache.latest(symbol)
+            if not event:
+                raise HTTPException(409, "context expired")
+            events = iter([_line(event)])
+        else:
+            events = context_cache.get(symbol, request.headers.get("x-refresh") == "1")
+        return StreamingResponse(
+            stream(symbol, events), media_type="application/x-ndjson", headers=headers
+        )
+
+    @app.post("/local/sentiment/{symbol}")
+    def sentiment(symbol: str, request: Request) -> Response:
+        authorize(symbol, request)
+        if request.headers.get("x-consent") != "paid-public-titles-v1":
+            raise HTTPException(403, "explicit transmission and payment required")
+        # Rebuild from server-held observations only. Never forward a client-provided prompt.
+        event = context_cache.latest(symbol)
+        if not event:
+            raise HTTPException(409, "refresh public titles first")
+        if not consent_lock.acquire(blocking=False):
+            raise HTTPException(429, "model call in progress")
+        try:
+            from ashare_decision_engine.orchestration.diagnosis_sentiment import analyze
+
+            current = bind(symbol, event["receipt"])
+            news = current["news"]
+            key = news["fingerprint"]
+            if (
+                not news["items"]
+                or request.headers.get("x-titles") != key
+                or request.headers.get("x-context") != current["sha"]
+            ):
+                raise HTTPException(409, "title batch changed")
+            if "sentiment" in current:
+                result = current["sentiment"]
+            else:
+                result = analyze(
+                    layout, news, repo=repo, allow_paid_call=True, allow_source_transmission=True
+                )
+                if result.get("error") != "CREDENTIAL":
+                    analyzed[key] = result
+            return Response(content=_line(result), media_type="application/json", headers=headers)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503, "analysis unavailable") from None
+        finally:
+            consent_lock.release()
 
     return app

@@ -1,4 +1,4 @@
-"""Build, inspect, replay and serve the V1.2 single-stock research center."""
+"""Build, inspect, replay and serve the single-stock research center."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ import typer
 from ashare_decision_engine.interfaces.daily_intake_cli import _context
 
 app = typer.Typer(
-    help="Single-stock research center. No orders or model calls.", no_args_is_help=True
+    help="Local research center. Only explicit headline analysis can call a model.",
+    no_args_is_help=True,
 )
 Root = Annotated[Path | None, typer.Option(help="Repository root override.")]
 
@@ -86,6 +87,58 @@ def collect(symbol: str, panel: str, root: Root = None, allow_network: bool = Fa
 
 
 @app.command()
+def context(symbol: str, bundle: str, root: Root = None, allow_network: bool = False) -> None:
+    """Fetch public unadjusted candles and news titles for one stock in a pinned center."""
+    if not allow_network:
+        raise typer.BadParameter("context requires --allow-network")
+    from ashare_decision_engine.orchestration.diagnosis_context import collect_context
+    from ashare_decision_engine.reporting.diagnosis_center import restore
+
+    with _guard():
+        _, layout = _context(root)
+        data = restore(layout, bundle)
+        for event in collect_context(layout, data, symbol):
+            _show(event)
+
+
+@app.command()
+def sentiment(
+    symbol: str,
+    bundle: str,
+    context: str,
+    root: Root = None,
+    allow_paid_call: bool = False,
+    allow_source_transmission: bool = False,
+) -> None:
+    """One paid analysis of a bounded, reviewable list of public titles. Default is preview."""
+    from ashare_decision_engine.features.headline_sentiment import prompt_input
+    from ashare_decision_engine.reporting.diagnosis_center import restore
+    from ashare_decision_engine.reporting.diagnosis_research import research
+
+    with _guard():
+        repo, layout = _context(root)
+        data = restore(layout, bundle)
+        news = research(layout, data, symbol, context, data["center"]["details"].get(symbol))[
+            "news"
+        ]
+        if not (allow_paid_call and allow_source_transmission):
+            _show(dict(stage="PREVIEW", external_call=False, **prompt_input(news)))
+            return
+        from ashare_decision_engine.orchestration.diagnosis_sentiment import analyze
+
+        result = analyze(
+            layout,
+            news,
+            repo=repo,
+            allow_paid_call=allow_paid_call,
+            allow_source_transmission=allow_source_transmission,
+        )
+        _show(result)
+        if result.get("error"):
+            raise typer.Exit(1)
+
+
+@app.command()
 def build(
     root: Root = None,
     sample: bool = False,
@@ -96,6 +149,12 @@ def build(
     panel: str | None = None,
     detail: Annotated[
         list[str] | None, typer.Option(help="Detail digest. Repeat once per stock.")
+    ] = None,
+    context: Annotated[
+        list[str] | None, typer.Option(help="Chart/news receipt, one per stock.")
+    ] = None,
+    sentiment: Annotated[
+        list[str] | None, typer.Option(help="Verified headline labels, one per stock.")
     ] = None,
 ) -> None:
     """Generate an offline single-stock center from receipts or fictional examples."""
@@ -112,6 +171,8 @@ def build(
             caps=caps,
             panel=panel,
             reviews=detail,
+            contexts=context,
+            sentiments=sentiment,
         )
         html, receipt = build_center(layout, data)
         report = summary(data)
@@ -130,6 +191,30 @@ def build(
             }
             | dict(bundle=receipt.stem, html=str(html), receipt=str(receipt))
         )
+
+
+@app.command()
+def shortlist(
+    bundle: str,
+    root: Root = None,
+    count: Annotated[int, typer.Option(min=0, help="Maximum missing daily reviews.")] = 5,
+    monthly_charts: bool = False,
+    allow_network: bool = False,
+) -> None:
+    """Preview the selection, or enrich a new dated archive using only public sources."""
+    from ashare_decision_engine.orchestration.diagnosis_shortlist import shortlist as prepare
+    from ashare_decision_engine.reporting.diagnosis_center import restore
+
+    with _guard():
+        _, layout = _context(root)
+        for event in prepare(
+            layout,
+            restore(layout, bundle),
+            count=count,
+            monthly_charts=monthly_charts,
+            network=allow_network,
+        ):
+            _show(event)
 
 
 @app.command()
@@ -175,7 +260,7 @@ def serve(
 
         from ashare_decision_engine.interfaces.diagnosis_service import create_center
 
-        _, layout = _context(root)
+        repo, layout = _context(root)
         data = restore(layout, bundle)
         if allow_network and data["sample"]:
             raise typer.BadParameter("no network for fictional examples")
@@ -193,7 +278,9 @@ def serve(
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.bind(("127.0.0.1", port))
             actual = sock.getsockname()[1]
-            center = create_center(layout, bundle, data, port=actual, network=allow_network)
+            center = create_center(
+                layout, bundle, data, port=actual, network=allow_network, repo=repo
+            )
             url = f"http://127.0.0.1:{actual}/"
             server = uvicorn.Server(
                 uvicorn.Config(center, access_log=False, log_level="warning", proxy_headers=False)

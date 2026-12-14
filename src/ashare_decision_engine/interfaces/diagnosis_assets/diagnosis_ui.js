@@ -218,7 +218,7 @@ function shell() {
   <nav><h5>研究</h5>${(D.center ? ["find", "stock", "watch", "home", "sectors", "pool"] : ["home", "sectors", "pool", "stock", "watch"]).map(navItem).join("")}
   <h5>组合</h5>${["plan", "review", "history"].map(navItem).join("")}
   <h5>管理</h5>${navItem("sources")}</nav>
-  <div class="sidefoot">${button("guide", icon("book") + " 使用指南", "", "guidebtn")}<div class="offline"><i></i>${D.session ? "本机联网" : "本地离线"}<span>${D.center ? "V1.2" : "V1 Demo"}</span></div></div>`;
+  <div class="sidefoot">${button("guide", icon("book") + " 使用指南", "", "guidebtn")}<div class="offline"><i></i>${D.session ? "本机联网" : "本地离线"}<span>${D.center ? "V1.3" : "V1 Demo"}</span></div></div>`;
   $("#top").innerHTML = `${button("menu", icon("menu", 20), "", "iconbtn menubtn", "切换菜单")}
     <div class="searchbox">${icon("search", 18)}<input type="search" id="global" autocomplete="off" aria-label="搜索股票代码或名称" role="combobox" aria-expanded="false" aria-controls="matches" placeholder="搜索股票代码或名称"><kbd>⌘ K</kbd>
       <div id="matches" hidden role="listbox" aria-label="匹配的股票"></div></div>
@@ -231,5 +231,5 @@ function shell() {
   $("#notice").hidden = !D.sample;
   $("#notice").textContent = "虚构数据示范 · 本页不含真实证券与实证结果";
   $("#footer").innerHTML =
-    `<span>${icon("shield", 15)} 历史研究与预算试算 · 无实盘交易权限</span><span>${D.sample ? "虚构样本" : S.page === "history" && H ? "历史开发样本 " + dateStamp() : "资料核对 " + clock(D.asOf).slice(0, 10)}　·　A / SHARE ${D.center ? "V1.2" : "V1"}</span>`;
+    `<span>${icon("shield", 15)} 历史研究与预算试算 · 无实盘交易权限</span><span>${D.sample ? "虚构样本" : S.page === "history" && H ? "历史开发样本 " + dateStamp() : "资料核对 " + clock(D.asOf).slice(0, 10)}　·　A / SHARE ${D.center ? "V1.3" : "V1"}</span>`;
 }

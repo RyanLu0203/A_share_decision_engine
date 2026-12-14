@@ -33,6 +33,7 @@ function render(scroll = false, focusId = "") {
   if (D.center && S.page === "find") Center.mount();
   $$(".scroll").forEach((el, i) => (el.scrollLeft = scrolls[i] || 0));
   drawCharts();
+  if (D.center) Candles.mount();
   if (scroll) window.scrollTo(0, 0);
   else if (window.scrollY !== oldY) window.scrollTo(0, oldY);
   if (field) {
