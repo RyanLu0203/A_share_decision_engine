@@ -71,7 +71,10 @@ ashare-decision = "ashare_decision_engine.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"ashare_decision_engine.interfaces" = ["static/*.html", "static/*.css", "static/*.js"]
+"ashare_decision_engine.interfaces" = [
+  "static/*.html", "static/*.css", "static/*.js",
+  "diagnosis_assets/*.html", "diagnosis_assets/*.css", "diagnosis_assets/*.js",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

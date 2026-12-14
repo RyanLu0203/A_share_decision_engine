@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{HASH}}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>A / SHARE · A 股诊股研究台</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<a class="skip" href="#content">跳至正文</a>
+<div id="shell">
+  <aside id="side" aria-label="研究导航"></aside>
+  <button id="shade" data-action="menu" aria-label="关闭导航" hidden></button>
+  <div class="stage">
+    <header id="top"></header>
+    <div id="notice" hidden></div>
+    <main id="content" tabindex="-1">
+      <p class="loading">正在载入本地研究档案…</p>
+      <noscript>请用支持 JavaScript 的浏览器打开这份文件。</noscript>
+    </main>
+    <footer id="footer"></footer>
+  </div>
+  <nav id="mobile" aria-label="移动端导航"></nav>
+</div>
+<dialog id="detail" aria-labelledby="detailTitle"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="tip" role="tooltip" hidden></div>
+<script type="application/json" id="archive">{{DATA}}</script>
+<script>{{APP}}</script>
+</body>
+</html>
