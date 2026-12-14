@@ -1,0 +1,134 @@
+"""Build a single read-only HTML file. No server, credentials or live feed."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from importlib.resources import files
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ashare_decision_engine.reporting.diagnosis_evidence import Row, publish, save_receipt
+from ashare_decision_engine.reporting.diagnosis_snapshot import POLICY
+from ashare_decision_engine.storage._decision_snapshot_io import (
+    canonical_json_bytes,
+    resolve_existing_root,
+)
+from ashare_decision_engine.storage.manifest import sha256_bytes
+
+if TYPE_CHECKING:
+    from ashare_decision_engine.storage.layout import LakeLayout
+
+VERSION = "ashare-diagnosis-demo.v1"
+ASSETS = (
+    "diagnosis.html",
+    "diagnosis.css",
+    "diagnosis_model.js",
+    "diagnosis_ui.js",
+    "diagnosis_charts.js",
+    "diagnosis_market.js",
+    "diagnosis_stocks.js",
+    "diagnosis_portfolio.js",
+    "diagnosis_review.js",
+    "diagnosis_sources.js",
+    "diagnosis.js",
+)
+
+
+def render(data: Row) -> bytes:
+    root = files("ashare_decision_engine.interfaces") / "diagnosis_assets"
+    template, css, *modules = ((root / name).read_text(encoding="utf-8") for name in ASSETS)
+    script = "\n".join(modules)
+    checksum = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    safe = canonical_json_bytes(data).decode().replace("<", "\\u003c").replace(">", "\\u003e")
+    safe = safe.replace("&", "\\u0026")
+    return (
+        template.replace("{{HASH}}", checksum)
+        .replace("{{STYLE}}", css)
+        .replace("{{APP}}", script)
+        .replace("{{DATA}}", safe)
+        .encode("utf-8")
+    )
+
+
+def assemble(
+    layout: LakeLayout,
+    *,
+    sample: bool,
+    quality: str | None = None,
+    tape: str | None = None,
+    flow: str | None = None,
+    caps: str | None = None,
+) -> Row:
+    if sample == bool(quality) or (sample and any((tape, flow, caps))) or (caps and not flow):
+        raise ValueError(
+            "choose --sample alone or --quality with optional --tape, --flow and --caps"
+        )
+    if quality:
+        from ashare_decision_engine.reporting.diagnosis_snapshot import snapshot
+
+        data = snapshot(layout, quality, tape)
+    else:
+        from ashare_decision_engine.reporting.diagnosis_sample import sample as fixture
+
+        data = fixture()
+    data["history"] = None
+    if flow:
+        from ashare_decision_engine.reporting.diagnosis_history import history
+
+        data["history"] = history(layout.reports, flow, caps)
+        data["refs"]["flow-v4"] = flow
+        if caps:
+            data["refs"]["diagnosis-caps"] = caps
+    data.update(
+        version=VERSION,
+        policy=POLICY,
+        actionable=False,
+        execution_authorized=False,
+        policy_use_authorized=False,
+        historical_signal_authorized=False,
+    )
+    return data
+
+
+def build(layout: LakeLayout, data: Row) -> tuple[Path, Path]:
+    raw = render(data)
+    root = resolve_existing_root(layout.reports.parent.parent)
+    if not layout.reports.is_relative_to(root):
+        raise ValueError("invalid report directory")
+    rows = data["stocks"]
+    counts = {
+        "main": len(rows),
+        "ranked": sum(r["rank"] is not None for r in rows),
+        "selected": sum(r["selected"] for r in rows),
+        "observed_c": sum(r["selected"] and r["status"] == "PASS" for r in rows),
+        "paper": sum(r["selected"] and r["status"] == "PASS" and not r["flags"] for r in rows),
+        "complete_prices": sum(None not in r["series"] for r in rows),
+    }
+    receipt = {
+        **{
+            k: data[k]
+            for k in (
+                "version",
+                "sample",
+                "status",
+                "asOf",
+                "date",
+                "tapeAsOf",
+                "sources",
+                "refs",
+                "policies",
+                "policy",
+                "warnings",
+                "execution_authorized",
+                "policy_use_authorized",
+                "historical_signal_authorized",
+                "actionable",
+            )
+        },
+        "counts": counts,
+        "html_sha256": sha256_bytes(raw),
+        "history_as_of": data["history"]["asOf"] if data["history"] else None,
+    }
+    group = str(layout.reports.relative_to(root) / "diagnosis-demo")
+    return publish(root, group, raw, "html"), save_receipt(root, group, receipt)
