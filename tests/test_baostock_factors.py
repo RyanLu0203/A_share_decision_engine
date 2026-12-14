@@ -77,9 +77,10 @@ def add_events(capture):
     return capture
 
 
-def verification(quote):
+def verification(quote, *, stamp=None):
     raw = quote["source_capture"]
-    stamp = datetime.now(UTC).isoformat()
+    if stamp is None:
+        stamp = datetime.now(UTC).isoformat()
     out = {k: copy.deepcopy(v) for k, v in raw.items() if k != "queries"}
     out.update(
         format="baostock.adjusted-price-method-candidates.v1",
@@ -106,8 +107,9 @@ def verification(quote):
     return out
 
 
-def documentation(texts):
-    stamp = datetime.now(UTC).isoformat()
+def documentation(texts, *, stamp=None):
+    if stamp is None:
+        stamp = datetime.now(UTC).isoformat()
     docs = []
     for name, sha in provider.DOCUMENT_PINS:
         docs.append(
@@ -135,12 +137,20 @@ def documentation(texts):
     return {"manifest": manifest, "sha256": digest(manifest), "texts": texts}
 
 
+def fixture_clocks(parent):
+    # Consecutive now() calls can share one clock tick. Give each synthetic
+    # stage a distinct time relative to the completed parent.
+    start = datetime.fromisoformat(parent["created_at"])
+    return {
+        "observed_at": (start + timedelta(milliseconds=1)).isoformat(),
+        "normalized_at": (start + timedelta(milliseconds=2)).isoformat(),
+        "created_at": (start + timedelta(milliseconds=3)).isoformat(),
+    }
+
+
 def payload(quote, manifest, texts):
-    checked = verification(quote)
-    docs = documentation(texts)
-    observed = datetime.now(UTC).isoformat()
-    normalized = datetime.now(UTC).isoformat()
-    created = datetime.now(UTC).isoformat()
+    checked = verification(quote, stamp=quote["created_at"])
+    docs = documentation(texts, stamp=quote["created_at"])
     return {
         "profile": provider.PROFILE,
         "quote_bundle": quote,
@@ -154,9 +164,7 @@ def payload(quote, manifest, texts):
         "verification_capture": checked,
         "verification_sha256": digest(checked),
         "documentation": docs,
-        "observed_at": observed,
-        "normalized_at": normalized,
-        "created_at": created,
+        **fixture_clocks(quote),
         "code_version": "working-tree." + "a" * 64,
         "config_sha256": "e" * 64,
     }
@@ -164,6 +172,9 @@ def payload(quote, manifest, texts):
 
 def pure_payload(texts):
     quote = quote_fixture()
+    # The quote fixture normalizes one second in the past, leaving room for
+    # the factor and indicator stages without creating future timestamps.
+    quote["created_at"] = quote["normalized_at"]
     add_events(quote["source_capture"])
     quote["source_capture_sha256"] = digest(quote["source_capture"])
     _, table = bars._table(quote)

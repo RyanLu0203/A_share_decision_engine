@@ -33,7 +33,7 @@ from ashare_decision_engine.storage.decision_snapshot import (
 from ashare_decision_engine.storage.market import DAILY_INDICATOR_SPEC
 from ashare_decision_engine.storage.market_replay import verify_market_dataset_replay
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
-from test_baostock_factors import digest, prepare, pure_payload, verification
+from test_baostock_factors import digest, fixture_clocks, prepare, pure_payload, verification
 from test_baostock_factors import synthetic_documents as synthetic_documents
 from test_csmar import cli_error_colors as cli_error_colors
 from test_csmar import db as db
@@ -51,9 +51,7 @@ def wrap(bundle, manifest):
             + "/manifest.json",
             "sha256": digest(manifest),
         },
-        "observed_at": datetime.now(UTC).isoformat(),
-        "normalized_at": datetime.now(UTC).isoformat(),
-        "created_at": datetime.now(UTC).isoformat(),
+        **fixture_clocks(bundle),
         "code_version": "working-tree." + "a" * 64,
         "config_sha256": "e" * 64,
     }
@@ -74,10 +72,8 @@ def sample(texts):
         + digest(p["bar_manifest"])
         + "/manifest.json",
     )
-    p["verification_capture"] = verification(quote)
+    p["verification_capture"] = verification(quote, stamp=quote["created_at"])
     p["verification_sha256"] = digest(p["verification_capture"])
-    for key in ("observed_at", "normalized_at", "created_at"):
-        p[key] = datetime.now(UTC).isoformat()
     _, table = factors._table(p)
     fake = ManifestRef(path="fixture/manifest.json", sha256="f" * 64)
     identity = factors._input_identity(
