@@ -54,10 +54,12 @@ def parse_monthly_valuation(values: dict[str, str]) -> dict[str, dict[str, str]]
     return result
 
 
-def _page(client: httpx.Client, day: str, page: int) -> tuple[int, list[dict[str, Any]]]:
+def valuation_page(
+    client: httpx.Client, day: str, page: int, *, columns: tuple[str, ...] = _COLUMNS
+) -> tuple[int, list[dict[str, Any]]]:
     params = {
         "reportName": "RPT_VALUEANALYSIS_DET",
-        "columns": ",".join(_COLUMNS),
+        "columns": ",".join(columns),
         "filter": f"(TRADE_DATE='{day}')",
         "pageSize": str(_PAGE_SIZE),
         "pageNumber": str(page),
@@ -109,7 +111,7 @@ def fetch_monthly_valuation(provider: str, symbol: str, trade_date: date) -> dic
     total = None
     with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
         for page in range(1, _MAX_PAGES + 1):
-            count, rows = _page(client, day, page)
+            count, rows = valuation_page(client, day, page)
             if total is not None and total != count:
                 raise ValueError("market size changed during pagination")
             total = count
