@@ -16,6 +16,7 @@ from ashare_decision_engine.config import load_settings
 from ashare_decision_engine.interfaces.csmar_cli import app as csmar_app
 from ashare_decision_engine.interfaces.daily_intake_cli import app as intake_app
 from ashare_decision_engine.interfaces.diagnosis_cli import demo
+from ashare_decision_engine.interfaces.diagnosis_commands import app as diagnosis_app
 from ashare_decision_engine.interfaces.quality_cli import quality
 from ashare_decision_engine.interfaces.valuation_cli import valuation
 from ashare_decision_engine.interfaces.warehouse_cli import app as warehouse_app
@@ -49,6 +50,7 @@ app.add_typer(warehouse_app, name="warehouse")
 app.command("valuation")(valuation)
 app.command("quality")(quality)
 app.command("demo")(demo)
+app.add_typer(diagnosis_app, name="diagnose")
 RootOption = Annotated[Path | None, typer.Option(help="Repository root override.")]
 RequestOption = Annotated[Path, typer.Option(help="Strict request JSON path.")]
 

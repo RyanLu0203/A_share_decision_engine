@@ -1,9 +1,10 @@
 const pages = {
+  ...(D.center ? {find: Center.home} : {}),
   home,
   sectors,
   pool,
   watch: pool,
-  stock,
+  stock: D.center ? Center.stockPage : stock,
   plan: portfolio,
   review: reviewBook,
   history: historyPage,
@@ -25,10 +26,11 @@ function render(scroll = false, focusId = "") {
     ? "虚构样本"
     : S.page === "history" && H
       ? "历史研究 · " + H.asOf.slice(0, 10)
-      : "月末观察 · " + D.date;
+      : inCenter() ? "诊断日 · " + dateStamp() : "月末观察 · " + D.date;
   document.title = NAV[S.page] + " · A / SHARE 诊股研究台";
   shell();
   $("#content").innerHTML = pages[S.page]();
+  if (D.center && S.page === "find") Center.mount();
   $$(".scroll").forEach((el, i) => (el.scrollLeft = scrolls[i] || 0));
   drawCharts();
   if (scroll) window.scrollTo(0, 0);
@@ -40,11 +42,12 @@ function render(scroll = false, focusId = "") {
   }
 }
 function navigate(page, id = "", fromHash = false) {
-  if (!Object.hasOwn(pages, page)) page = "home";
+  if (!Object.hasOwn(pages, page)) page = D.center ? "find" : "home";
+  if (D.center && page === "stock" && id && !U.byId.has(id)) page = "find";
   if ($("#detail").open) $("#detail").close();
   menu(false);
   closeSearch();
-  if (["pool", "watch", "sectors", "home"].includes(S.page) && page === "stock") previousList = S.page;
+  if (["find", "pool", "watch", "sectors", "home"].includes(S.page) && page === "stock") previousList = S.page;
   if (page === "stock" && U.byId.has(id)) {
     S.id = id;
     S.stockChart = "price";
@@ -53,13 +56,14 @@ function navigate(page, id = "", fromHash = false) {
   if (Object.hasOwn(listState, S.page)) listState[S.page] = S.filters;
   if (Object.hasOwn(listState, page)) S.filters = listState[page];
   S.page = page;
+  if (D.center && page === "stock") Center.enter(S.id);
   const hash = "#" + page + (page === "stock" ? "/" + encodeURIComponent(S.id) : "");
   if (!fromHash && location.hash !== hash) window.history.pushState(null, "", hash);
   render(true);
 }
 function readRoute() {
   const [page, id] = location.hash.slice(1).split("/");
-  navigate(page || "home", id, true);
+  navigate(page || (D.center ? "find" : "home"), id, true);
 }
 function menu(on) {
   document.body.classList.toggle("menuopen", on);
@@ -132,6 +136,7 @@ function updateCapital(input, commit = true) {
   $("#estimates").innerHTML = estimates(scenario());
 }
 function act(a, v) {
+  if (D.center && a.startsWith("lens")) return Center.action(a, v);
   switch (a) {
     case "go":
       return navigate(v);
@@ -140,7 +145,7 @@ function act(a, v) {
     case "close":
       return $("#detail").close();
     case "guide":
-      return guide();
+      return inCenter() ? Center.guide() : guide();
     case "print":
       return window.print();
     case "export":

@@ -35,9 +35,20 @@ ASSETS = (
 )
 
 
-def render(data: Row) -> bytes:
+def render(data: Row, *, session: str | None = None) -> bytes:
     root = files("ashare_decision_engine.interfaces") / "diagnosis_assets"
     template, css, *modules = ((root / name).read_text(encoding="utf-8") for name in ASSETS)
+    if session is not None:
+        if "center" not in data or data.get("sample"):
+            raise ValueError("online mode requires a real observation center")
+        template = template.replace("connect-src 'none'", "connect-src 'self'")
+        data = {**data, "session": session}
+    if "center" in data:
+        css += "\n" + (root / "diagnosis_center.css").read_text(encoding="utf-8")
+        extras = ["diagnosis_center.js"]
+        if session is not None:
+            extras.append("diagnosis_online.js")
+        modules[-1:-1] = [(root / name).read_text(encoding="utf-8") for name in extras]
     script = "\n".join(modules)
     checksum = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     safe = canonical_json_bytes(data).decode().replace("<", "\\u003c").replace(">", "\\u003e")

@@ -1,0 +1,197 @@
+/* Single-stock research views, scoped separately from the archived V1 pages. */
+.lensCrumb,.lensStamp,.lensExamples,.lensTape>div,.lensNote,.lensHow footer,.lensHead,.lensPrice,.lensNav,.lensMeta,.lensMonthly,.lensEvent,.lensProgress{display:flex;align-items:center;gap:10px}
+.lensCrumb{font-size:15px;font-weight:600}.lensCrumb span,.lensMeta,.lensMonthly,.lensNote,.lensLegend,.lensHead p{font-size:12px;font-weight:400;color:var(--muted)}
+.lensCrumb .ico{color:var(--teal)}.lensCrumb i{height:15px;border-left:1px solid var(--line)}
+.lensHero{border-radius:18px;background:radial-gradient(ellipse at 92% 130%,#145f63,transparent 62%),linear-gradient(112deg,#10283f 8%,#143b50 68%,#0d4551);padding:clamp(25px,3vw,52px);display:grid;gap:6%;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);color:white;align-items:center}
+.lensStamp{font-size:12.5px;font-weight:540;color:#81e4d6;letter-spacing:.4px}.lensStamp i{height:3px;width:3px;border-radius:50%;background:currentColor}
+.lensQuestion h1{font-size:clamp(25px,2.3vw,39px);font-weight:630;letter-spacing:.5px;margin:12px 0 8px}
+.lensQuestion p,.lensExamples,.lensTape small,.lensTape span{font-size:13px;color:#b8d3de}
+.lensQuestion p{margin-bottom:23px}
+#lensInput .searchbox{width:100%;min-width:0;background:white;border-radius:11px;border-color:transparent;box-shadow:0 4px 15px #0619271f;padding:6px 6px 6px 17px;gap:10px;height:58px;z-index:5}
+#lensInput .searchbox:focus-within{box-shadow:0 0 0 4px #63d7c742}
+#lensInput input{font-size:16px;color:#142d41}
+#lensInput .primary{border-radius:8px;height:44px;min-width:116px;background:#00887a;justify-content:center;font-size:14px}
+#lensInput .primary:hover{background:#006e65}
+#lensInput #matches{top:calc(100% + 7px);width:100%;color:var(--ink)}
+.lensExamples{margin-top:17px;gap:12px;flex-wrap:wrap;font-size:12.5px}.lensExamples>span{color:#96b6c8}
+.lensChip{color:#e2eff6;border-bottom:1px solid #9ebdcc55}.lensChip:hover{color:#6be8cf;border-color:#6be8cf}
+.lensTape{padding:6px 0 0;min-width:0}.lensTape>div,.lensNote,.lensHow footer,.lensHead,.lensNav,.lensMeta,.lensMonthly{justify-content:space-between}
+.lensTape>strong{display:inline-block;font-size:30px;font-weight:560;letter-spacing:.5px;margin-top:6px}
+.lensTape>svg{display:block;width:100%;height:104px;margin:7px 0 6px}.lensTape>span,.lensTape span.down{color:#6be1c7!important}.lensTape span.up{color:#ff9b92!important}.lensTape>span{margin-left:7px}
+.lensTape small{font-size:11.5px;color:#a7c6d0}
+.lensWeather{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:21px 0}.lensWeather>div,.lensScores>div{padding:0 clamp(14px,1.9vw,33px);border-right:1px solid var(--line)}
+.lensWeather>div:last-child,.lensScores>div:last-child{border:0}
+.lensWeather b,.lensScores b{display:block;font-size:clamp(21px,1.7vw,29px);line-height:1.3;margin:5px 0;color:var(--ink);font-weight:630}
+.lensWeather p,.lensScores p,.lensDimension p,.lensHow p,.lensLegend{font-size:12.5px;color:var(--muted);line-height:1.7}
+.lensLower,.lensAnalysis,.lensTwin{display:grid;gap:var(--gap);grid-template-columns:minmax(0,2fr) minmax(300px,1fr);align-items:start}
+.lensList table{min-width:650px}.lensList tr[data-stock]{cursor:pointer}
+.lensList tr[data-stock]:hover{background:#f3fbfa}.lensList td,.lensList th{padding:11px 9px}.lensList td:first-child,.lensList th:first-child{padding-left:21px}
+.lensList td:first-child{max-width:175px;word-break:break-word}
+.lensList td:last-child,.lensList th:last-child{padding-right:18px}.lensList td svg:not(.ico){max-width:86px}
+.lensNote{padding:15px 22px;flex-wrap:wrap}.lensList{scroll-margin:85px}.lensHow>div:not(.cardtitle){display:flex;gap:13px;padding:14px 0}
+.lensHow>div>b{color:var(--teal);background:var(--mint);height:30px;width:30px;flex:none;border-radius:9px;display:grid;place-items:center;font-size:12px}
+.lensHow .cardtitle{margin-bottom:4px}.lensHow p{margin-top:5px}
+.lensHow footer{padding-top:17px;margin-top:12px;border-top:1px solid var(--line)}
+.lensHead p{margin-top:3px;font-size:13px}.lensHead .actions,.lensNav .actions{flex-wrap:wrap}
+.lensHead .fav{border:1px solid var(--line);background:white;width:37px;height:37px}
+.lensSummary{padding:0;overflow:hidden}
+.lensJudge{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 26px;background:linear-gradient(110deg,#ebf7f5,#f6fafc);border-bottom:1px solid #dceae9}
+.lensJudge h2{font-size:23px;margin:7px 0 3px;font-weight:640;line-height:1.4;color:#084c4d}.lensJudge p{color:#416066;font-size:13.5px}
+.lensPrice{align-items:flex-end;flex-direction:column;gap:0;flex-shrink:0}.lensPrice b{font-size:28px;letter-spacing:.2px}
+.lensScores{display:grid;grid-template-columns:1fr 1fr .94fr;padding:20px 0}
+.lensScores small{font-size:13px}.lensScores b{font-size:27px;margin:4px 0}
+.lensScores b.lensRisk{font-size:22px;margin:8px 0 12px}.lensRisk.bad{color:#b64c39}
+.lensMeter{display:flex;width:100%;height:5px;background:#edf2f6;border-radius:5px;overflow:hidden;margin:8px 0}
+.lensMeter i{background:#078679}.lensMeter i+i{background:repeating-linear-gradient(120deg,#7fcbc2 0px,#7fcbc2 3px,#c6eae7 3px,#c6eae7 6px)}
+.lensScores>div:nth-child(2) .lensMeter i:first-child{background:#527bbf}
+.lensSummary .callout,.lensProgress{border-radius:0;margin:0;border-width:1px 0 0}
+.lensProgress{padding:11px 25px;font-size:12.5px;color:#27655b;background:#f0faf7;min-height:40px}
+.lensProgress i{width:9px;height:9px;flex:none;background:#0d8577;box-shadow:0 0 0 4px #ccf0e6;border-radius:50%}
+.lensNav{scroll-margin:83px;flex-wrap:wrap}.lensNav .seg button{font-size:13.5px;padding:7px 20px}
+.lensAnalysis{grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);align-items:stretch}
+.lensPlot .cardtitle{margin-bottom:9px}.lensPlot .legend{margin-bottom:8px}
+.lensTech{display:grid;grid-template-columns:repeat(4,1fr);padding-top:15px;border-top:1px solid var(--line);gap:10px}
+.lensTech b{display:block;margin-top:3px;font-size:16px;font-weight:580}
+.lensReasons h3{margin-top:15px;font-size:13px}
+.lensBullets{list-style:none;margin:7px 0;padding:0}
+.lensBullets li{font-size:13px;padding:5px 0 5px 15px;line-height:1.65;position:relative;color:#344d62}
+.lensBullets li::before{content:"";height:6px;width:6px;border-radius:50%;background:#109784;position:absolute;top:13px;left:0}.lensBullets.flag li::before{background:#da9237}
+.lensDimensions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.lensDimension{text-align:left;display:block;padding:15px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd;min-width:0}
+button.lensDimension:hover{background:#f3fbf9;border-color:#8cc5bf}.lensDimension>div{color:#46627b;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.lensDimension strong{font-size:20px;display:block;margin:5px 0;font-weight:620}
+.lensDimension.lensReset{background:#f0f8f8}.lensReset p{margin-top:9px;color:#466769}
+.lensTwin{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.lensBig{font-size:23px;color:var(--teal)}
+.lensFactor{display:grid;grid-template-columns:96px minmax(90px,1fr) 82px;align-items:center;border-top:1px solid var(--line);gap:6px;padding:11px 0;font-size:13px}
+.lensFactor small{display:block}.lensFactor>div:nth-child(2){display:flex;align-items:center;gap:9px}.lensFactor .track{flex:1}
+.lensFactor span:last-child{width:40px;text-align:right;color:var(--muted)}.lensFactor>strong{text-align:right;font-size:15px}
+.lensLegend{margin-top:14px}
+.lensPairs>div,.lensEvent{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.lensPairs span{color:var(--muted)}.lensPairs b{text-align:right;font-weight:540}
+.lensEvent{justify-content:flex-start;align-items:flex-start}.lensEvent a{margin-left:auto;color:var(--teal);white-space:nowrap}
+.lensDocs{font-size:13px;overflow-wrap:anywhere;line-height:1.8}.lensDocs p{margin:7px 0 15px;color:#4e657c}.lensDocs h3{margin:20px 0 3px}
+.lensDocs summary{font-weight:580;cursor:pointer;padding:11px 0;color:var(--teal)}.lensDocs article{padding:10px;border-top:1px solid var(--line)}
+.lensDocs article p{margin:2px 0;font-size:12px}
+.lensMeta,.lensMonthly{flex-wrap:wrap;padding:5px 0 12px}.lensMonthly{font-size:13px}
+.lensMeta .actions{gap:18px}
+
+.lensScores p.lensShort{font-size:12px;color:#876111;padding-top:2px}
+.lensScores b.lensRisk{margin-bottom:6px}
+.lensScores p .link{font-size:12px}
+@media(max-width:1300px){
+ .lensLower{grid-template-columns:minmax(0,1fr) 300px}
+ .lensList td:nth-child(3),.lensList th:nth-child(3){display:none}
+ .lensList table{min-width:520px}
+ .lensHero{gap:4%}
+}
+@media(max-width:1140px){
+ .lensLower{grid-template-columns:minmax(0,1fr)}.lensList td:nth-child(3),.lensList th:nth-child(3){display:table-cell}
+ .lensHow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:16px}
+ .lensHow .cardtitle,.lensHow footer{grid-column:1/-1}
+ .lensDimensions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #lensInput kbd{display:none}
+ .lensAnalysis{grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr)}
+ .lensWeather p{font-size:11.5px}
+ .lensWeather>div,.lensScores>div{padding:0 15px}
+ .lensWeather>div:first-child,.lensScores>div:first-child{padding-left:19px}
+}
+@media(max-width:825px){
+ .lensAnalysis,.lensTwin{grid-template-columns:minmax(0,1fr)}.lensHero{padding:24px;gap:24px}
+ .lensHead{align-items:flex-start;flex-wrap:wrap}
+ .lensWeather{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:19px}
+ .lensWeather>div:nth-child(3){border:none}
+ .lensWeather>div:nth-child(4){padding-left:19px}
+ .lensWeather>div:nth-child(5){grid-column:span 2}
+ .lensPrice b{font-size:24px}
+ .lensScores b{font-size:23px}
+ .lensQuestion p{margin-bottom:14px}
+ .lensHow{display:block}
+}
+@media(max-width:710px){
+ .lensHero{grid-template-columns:1fr;gap:15px;padding:22px 18px}
+ .lensTape{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:center;border-top:1px solid #b6d2da36;padding-top:12px}
+ .lensTape div:first-child{grid-column:1;grid-row:1}.lensTape div:first-child small,.lensTape div:last-child,.lensTape>span{display:none}
+ .lensTape>strong{font-size:22px;grid-column:1;grid-row:2;margin:0}
+ .lensTape>svg{height:52px;grid-row:1/3;grid-column:2;margin:0}
+ .lensWeather{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 0}
+ .lensWeather>div:nth-child(even){border:none}.lensWeather>div:nth-child(odd){border-right:1px solid var(--line)}
+ .lensWeather>div:last-child{border:0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+ .lensWeather>div,.lensWeather>div:first-child,.lensWeather>div:nth-child(4){padding:0 13px}
+ .lensList td:nth-child(3),.lensList th:nth-child(3){display:none}.lensList table{min-width:505px}
+ .lensList .cardtitle{align-items:flex-start;flex-wrap:wrap;padding:15px}
+ .lensList .cardtitle .seg button{padding:6px 10px}
+ .lensNote{padding:13px;flex-wrap:wrap}
+ .lensNav .seg button{padding:6px 12px}
+ .lensMeta{padding-bottom:2px}
+ .lensScores{grid-template-columns:1fr 1fr;row-gap:12px;padding:15px 0}
+ .lensScores>div:nth-child(2){border:0}
+ .lensScores>div:last-child{grid-column:1/-1;border-top:1px solid var(--line);padding-top:10px;display:flex;align-items:center;gap:4px 11px;flex-wrap:wrap}
+ .lensScores b.lensRisk{font-size:17px;margin:0}.lensScores p{font-size:11.5px}
+ .lensScores>div:last-child p.lensShort{flex-basis:100%}
+ .lensJudge{gap:10px;padding:16px;align-items:flex-start}
+ .lensJudge h2{font-size:18px}.lensJudge p{font-size:12.5px}
+ .lensPrice b{font-size:20px}.lensPrice small{font-size:11px}
+ .lensJudge small{display:block;overflow-wrap:anywhere;font-size:11px}.lensJudge .tag{display:table;margin-bottom:4px}
+ .lensTech{grid-template-columns:1fr 1fr}.lensTech b{font-size:15px}
+ .lensMonthly{flex-wrap:wrap}
+}
+@media screen and (max-width:600px){
+ .lensCrumb{font-size:14px;gap:6px}.lensCrumb i,.lensCrumb span{display:none}
+ .lensHero{padding:20px 15px 14px;border-radius:14px}
+ .lensQuestion h1{font-size:23px;margin:7px 0}
+ .lensQuestion p{font-size:12px;line-height:1.7}
+ .lensExamples{gap:6px 12px;margin-top:12px;font-size:12px}
+ #lensInput .searchbox{padding:4px 4px 4px 10px;gap:6px;height:50px}
+ #lensInput .primary{min-width:80px;height:40px;padding:0 12px;font-size:13px}
+ #lensInput .primary svg{display:none}
+ #lensInput #matches{position:absolute;left:-5px;right:-5px;width:auto;max-height:45vh}
+ #lensInput #global{font-size:14px}
+ .lensWeather{padding:14px 0}.lensWeather>div{min-width:0}.lensWeather b{font-size:20px}
+ .lensHead .actions{gap:6px}.lensHead .actions .btn{font-size:12px;padding:0 9px}
+ .lensHead .actions .btn svg{display:none}
+ .lensHead p{font-size:11.5px}
+ .lensJudge{flex-direction:column-reverse}.lensPrice{flex-direction:row;gap:8px;align-items:baseline}
+ .lensJudge .tag{display:inline-flex}
+ .lensSummary{padding:0}.lensScores>div,.lensScores>div:first-child{padding:0 12px}.lensScores small{font-size:11.5px}
+ .lensScores b{font-size:21px}.lensScores .lensRisk{font-size:15px}
+ .lensNav{gap:9px}.lensNav .actions{gap:12px}.lensNav .seg button{padding:6px 10px;font-size:12.5px}
+ .lensDimension{padding:12px}.lensDimensions{gap:9px}.lensDimension strong{font-size:17px}
+ .lensDimension p{font-size:11.5px}
+ .lensFactor{grid-template-columns:75px minmax(64px,1fr) 73px}
+ .lensFactor>strong,.lensFactor b,.lensPairs>div{font-size:12.5px}
+ .lensEvent{flex-wrap:wrap;gap:6px}
+ .lensProgress{font-size:11.5px;line-height:1.7;padding:11px 13px}
+ .lensList table{min-width:0}.lensList td,.lensList th{padding:10px 5px;font-size:12px}
+ .lensList td:first-child,.lensList th:first-child{padding-left:12px}
+ .lensList td:last-child,.lensList th:last-child{display:none}
+ .lensList td:nth-last-child(2),.lensList th:nth-last-child(2){padding-right:12px}
+ .lensList td:nth-child(2),.lensList th:nth-child(2){display:none}
+ .lensList .tag{font-size:11px;padding:2px 5px}
+ .lensList .stocklink{font-size:12px}.lensList .stocklink small{font-size:10px}
+ .lensList td:nth-child(5){white-space:nowrap}
+}
+@media screen and (max-width:370px){
+ #lensInput .searchbox>svg{display:none}
+ .lensQuestion h1{font-size:20px}
+ .lensDimensions{grid-template-columns:1fr}.lensDimension{display:grid;grid-template-columns:1fr auto;gap:3px}
+ .lensDimension p{grid-column:1/-1}.lensDimension strong{margin:0}
+}
+@media print{
+ body:has(.lensSummary):before,body:has(.lensHero):before{content:"A / SHARE   ·   诊股研究台    /    V1.2      " attr(data-asof)}
+ .lensNav,.lensMeta,.lensProgress,.lensSummary .link,#lensInput,.lensExamples{display:none!important}
+ .lensHead{flex-direction:row}.lensHead .stocktitle h1{font-size:19px}.lensHead p{font-size:10px}
+ .lensSummary{padding:0}.lensJudge{padding:10px 14px}.lensJudge h2{font-size:16px}.lensJudge p,.lensJudge small{font-size:10px}.lensPrice b{font-size:20px}
+ .lensScores{padding:10px 0;grid-template-columns:repeat(3,1fr)}.lensScores>div{padding:0 10px}.lensScores b,.lensScores b.lensRisk{font-size:16px}
+ .lensScores p,.lensScores small,.lensScores p.lensShort{font-size:9px}.lensMeter{margin:3px 0}
+ .lensAnalysis{display:grid;grid-template-columns:1.2fr 1fr;gap:9px}
+ .lensTech{grid-template-columns:repeat(4,1fr);gap:5px;padding-top:6px}
+ .lensPlot .graph{height:140px!important}.lensTech small,.lensTech b{font-size:9.5px}
+ .lensReasons h3{margin:6px 0;font-size:11px}.lensBullets li{font-size:10px;padding:2px 0 2px 12px;line-height:1.45}
+ .lensBullets li::before{top:7px;width:4px;height:4px}.lensDimensions{grid-template-columns:repeat(4,1fr);gap:6px}
+ .lensDimension{padding:8px}.lensDimension p,.lensDimension>div,.lensLegend{font-size:9px}
+ .lensDimension strong,.lensBig{font-size:13px}.lensTwin{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .lensFactor,.lensPairs>div,.lensFactor>strong,.lensEvent{padding:4px 0;font-size:10px}
+ .lensFactor small{font-size:9px}.lensTwin .scroll{overflow:visible}.lensTwin table{min-width:0!important}
+ .lensTwin td,.lensTwin th{padding:6px 4px;font-size:9px}
+}
