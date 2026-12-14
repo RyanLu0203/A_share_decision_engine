@@ -90,8 +90,8 @@ def test_out_of_scope_requests_rejected(adapter: ModuleType, year: Any, market: 
     "raw",
     [
         b"",
-        b"[" * 2000,
-        b"x" * 65537,
+        pytest.param(b"[" * 2000, id="excessive-nesting"),
+        pytest.param(b"x" * 65537, id="oversized-page"),
         b'{"code":0,"code":0}',
         _raw(),
         _raw(_row(), pages=2),
