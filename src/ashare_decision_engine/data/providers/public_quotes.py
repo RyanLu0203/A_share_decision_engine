@@ -84,13 +84,17 @@ def _values(
     return result
 
 
-def _baostock(symbol: str, day: date) -> dict[str, str]:
+def baostock_window(symbol: str, days: tuple[str, ...]) -> dict[str, dict[str, str]]:
+    """Return only the requested trading days. Keep absent/suspended rows missing."""
+    if not 1 <= len(days) <= 20 or days != tuple(sorted(set(days))):
+        raise ValueError("invalid BaoStock history scope")
+    check_scope(symbol, date.fromisoformat(days[-1]), datetime.now(UTC))
     # The existing adapter checks the returned native code, date and adjustment flag.
     request = DataRequest(
         dataset=DatasetName.DAILY_BAR,
         symbols=(symbol,),
-        start_date=day,
-        end_date=day,
+        start_date=date.fromisoformat(days[0]),
+        end_date=date.fromisoformat(days[-1]),
         options={"frequency": "d", "adjustflag": "3"},
     )
     try:
@@ -99,9 +103,24 @@ def _baostock(symbol: str, day: date) -> dict[str, str]:
         if exc.category == ProviderErrorCategory.CLIENT_UNAVAILABLE:
             raise ImportError("BaoStock SDK unavailable") from None
         raise
-    if len(rows) != 1 or rows[0]["tradestatus"] != "1":
-        raise ValueError("expected one normally traded BaoStock session")
-    return _values(rows[0], ("open", "high", "low", "close", "volume", "amount"), shares_per_unit=1)
+    result = {}
+    seen: set[str] = set()
+    for row in rows:
+        when = row["date"]
+        if when not in days or when in seen:
+            raise ValueError("duplicate or unexpected bar")
+        seen.add(when)
+        if row["tradestatus"] == "1":
+            result[when] = _values(
+                row, ("open", "high", "low", "close", "volume", "amount"), shares_per_unit=1
+            )
+    if days[-1] not in result:
+        raise ValueError("expected a normally traded BaoStock session")
+    return result
+
+
+def _baostock(symbol: str, day: date) -> dict[str, str]:
+    return baostock_window(symbol, (day.isoformat(),))[day.isoformat()]
 
 
 def _eastmoney(symbol: str, day: date) -> dict[str, str]:

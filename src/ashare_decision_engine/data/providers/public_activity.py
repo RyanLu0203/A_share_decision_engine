@@ -154,7 +154,7 @@ def _sse(code: str, day: str) -> dict[str, str]:
     }
 
 
-def _flow(symbol: str, day: str) -> dict[str, str]:
+def _flow_rows(symbol: str) -> dict[str, list[str]]:
     market = 1 if symbol.endswith(".SH") else 0
     code = symbol[:6]
     data = _get(
@@ -192,9 +192,28 @@ def _flow(symbol: str, day: str) -> dict[str, str]:
             raise ValueError("invalid or repeated flow date or fields")
         date.fromisoformat(observed)
         by_date[observed] = values
-    if day not in by_date:
+    return by_date
+
+
+def flow_window(symbol: str, days: tuple[str, ...]) -> dict[str, dict[str, str]]:
+    """Use one provider request for the review day and the specified earlier sessions."""
+    if not 1 <= len(days) <= 120 or tuple(sorted(set(days))) != days:
+        raise ValueError("invalid requested flow window")
+    check_scope(symbol, date.fromisoformat(days[-1]), datetime.now(UTC))
+    by_date = _flow_rows(symbol)
+    if days[-1] not in by_date:
         raise ValueError("requested date outside the available flow window")
-    return {key: _number(v, signed=True) for key, v in zip(FLOW_FIELDS, by_date[day], strict=True)}
+    return {
+        day: {
+            key: _number(v, signed=True) for key, v in zip(FLOW_FIELDS, by_date[day], strict=True)
+        }
+        for day in days
+        if day in by_date
+    }
+
+
+def _flow(symbol: str, day: str) -> dict[str, str]:
+    return flow_window(symbol, (day,))[day]
 
 
 def fetch_activity(provider: str, symbol: str, trade_date: date) -> dict[str, str]:
