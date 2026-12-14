@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 from runpy import run_path
 
@@ -48,3 +50,27 @@ def test_shard_assignment_is_independent_of_collection_order(allocate):
 def test_nonpositive_shard_count_is_rejected(allocate, count):
     with pytest.raises(ValueError, match="positive"):
         allocate({"tests/test_example.py": ["tests/test_example.py::test_case"]}, count)
+
+
+def test_execution_passes_each_selected_module_once_even_with_large_ids(monkeypatch):
+    script = Path(__file__).resolve().parents[1] / "scripts/ci_test_shards.py"
+    main = run_path(str(script))["main"]
+    nodes = [
+        "tests/test_a.py::test_bytes[" + "x" * (129 * 1024) + "]",
+        "tests/test_a.py::test_second",
+        "tests/test_b.py::test_other_shard",
+    ]
+
+    def collect(args, *, plugins):
+        plugins[0].nodeids = nodes
+        return 0
+
+    def execute(args, *, cwd, check):
+        assert args == [sys.executable, "-m", "pytest", "tests/test_a.py", "-n", "2"]
+        assert cwd == script.parents[1] and not check
+        return subprocess.CompletedProcess(args, 1)
+
+    monkeypatch.setattr(pytest, "main", collect)
+    monkeypatch.setattr(subprocess, "run", execute)
+    monkeypatch.setattr(sys, "argv", [str(script), "--shard", "0", "--shards", "2", "--", "-n", "2"])
+    assert main() == 1

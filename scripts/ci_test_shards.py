@@ -88,8 +88,12 @@ def main() -> int:
     print(f"{args.family} shard {args.shard + 1}/{args.shards}: {len(selected)} of {len(collection.nodeids)} tests; "
           f"cost profile {REPLAY_COST_PROFILE}", flush=True)
     pytest_args = args.pytest_args[1:] if args.pytest_args[:1] == ["--"] else args.pytest_args
-    # Collection imports must not leak module state into the execution process.
-    return subprocess.run([sys.executable, "-m", "pytest", *selected, *pytest_args], cwd=root, check=False).returncode
+    # Every selected module belongs wholly to this shard. Pass paths to the fresh
+    # process so large parametrized IDs cannot exceed the OS argument limits.
+    paths = sorted({node.partition("::")[0] for node in selected})
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *paths, *pytest_args], cwd=root, check=False
+    ).returncode
 
 
 if __name__ == "__main__":

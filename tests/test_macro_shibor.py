@@ -71,7 +71,10 @@ def test_rejects_wrong_tenor_or_corrupted_workbook(change):
 
 
 @pytest.mark.parametrize(
-    "raw", [b"", b"not a workbook", b"x" * (129 * 1024), workbook(pad=1024**2)]
+    "raw",
+    [b"", b"not a workbook", b"x" * (129 * 1024), workbook(pad=1024**2)],
+    # Keep large bytes and time-dependent ZIP headers out of xdist collection IDs.
+    ids=["empty", "invalid-workbook", "oversized-export", "oversized-expansion"],
 )
 def test_export_and_expansion_limits(raw):
     with pytest.raises(ValueError):
