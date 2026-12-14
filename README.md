@@ -11,7 +11,7 @@
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
 | 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
 | 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
-| 估值研究 | [月末主板 B/P 与三项等权对照、历史证据和回放](docs/MONTHLY_VALUATION.md) |
+| 估值研究 | [月末主板估值对照与回放](docs/MONTHLY_VALUATION.md) · [公开年报及行业补采](docs/MONTHLY_VALUATION.md#public-annual) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
 | 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
@@ -129,6 +129,17 @@ uv run --no-sync ashare-decision warehouse read monthly_values \
 ```
 
 按实际采集情况替换示例中的月份和截止时钟。PostgreSQL 的 `research` 模式登记版本，Bronze 归档已核验收据，Silver 保存来源、交易状态、指标、日历、公告和质量记录，Gold 按月生成估值宽表。DuckDB 只查询指定时点可用的完整版本。详见[历史财报、公司行动、增量同步与故障恢复](docs/RESEARCH_WAREHOUSE.md)。
+
+### 月末主板估值
+
+已入库的月末清单可与上一完整财年的公开数据、当月末的行业截面做研究对照。安装 `quotes`、`lakehouse` 和 `postgres` 扩展后运行以下示例。
+
+```bash
+uv run --no-sync ashare-decision valuation --scope 2026-11 --fetch-fy 2025 --allow-network --limit 5
+uv run --no-sync ashare-decision valuation --replay "$REPORT_SHA"
+```
+
+采集会并发查询东方财富和 BaoStock，保留字段来源、隔离冲突，并输出中文 CSV 和报告摘要。补采结果只从实际核对完成后可用，禁止用作过去的交易信号。命令返回 2 时请同时看 `status`、`market.status` 和各表质量。[使用与核验方法](docs/MONTHLY_VALUATION.md#public-annual)
 
 ### 本地存储与可选文件导入
 

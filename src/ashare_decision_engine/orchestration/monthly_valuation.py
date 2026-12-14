@@ -9,6 +9,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ashare_decision_engine.features.observed_valuation import ObservedInputs, project_observed
 from ashare_decision_engine.features.valuation import POLICY, Observation, score_month
 from ashare_decision_engine.storage._decision_snapshot_io import (
     aware_utc,
@@ -20,6 +21,7 @@ from ashare_decision_engine.storage._decision_snapshot_io import (
     strict_json_object,
     utc_text,
 )
+from ashare_decision_engine.storage.annual_review import load_review
 from ashare_decision_engine.storage.layout import LakeLayout
 from ashare_decision_engine.storage.manifest import sha256_bytes
 from ashare_decision_engine.storage.partitioned_manifest import ManifestRef
@@ -61,6 +63,7 @@ def _cross_section(
     trade_date: date,
     refs: SilverInputs | None,
     attribution: dict[str, dict[str, Any]],
+    observed: ObservedInputs | None,
 ) -> list[dict[str, Any]]:
     symbols = {s["symbol"] for s in stocks}
     annual = (
@@ -83,6 +86,10 @@ def _cross_section(
         if refs
         else {}
     )
+    exclusions = frozenset(refs.financial_industry_codes if refs else [])
+    if observed is not None:
+        annual, industries = observed.annual, observed.industries
+        exclusions = observed.excluded_industries
     observations = []
     for s in stocks:
         symbol = s["symbol"]
@@ -107,7 +114,7 @@ def _cross_section(
     scored = score_month(
         observations,
         trade_date=trade_date,
-        excluded_industries=frozenset(refs.financial_industry_codes if refs else []),
+        excluded_industries=exclusions,
     )
     return [
         {**row.model_dump(mode="json"), "evidence": attribution[row.observation.symbol]}
@@ -122,8 +129,11 @@ def build_report(
     scope: str | None = None,
     receipt: str | None = None,
     refs: SilverInputs | None = None,
+    public_receipt: str | None = None,
 ) -> dict[str, Any]:
     """Read one verified Gold version and optional, independently pinned Silver inputs."""
+    if refs is not None and public_receipt is not None:
+        raise ValueError("choose one evidence mode")
     cutoff = aware_utc(as_of, field_name="as_of")
     if cutoff > datetime.now(UTC) or (receipt is None) == (scope is None):
         raise ValueError("require one month or receipt and a historical cutoff")
@@ -141,10 +151,28 @@ def build_report(
             attribution[metric["symbol"]][metric["field"]] = {
                 k: metric[k] for k in ("provider", "support", "single_source")
             }
-    rows = _cross_section(layout, stocks, day, refs, attribution) if day and stocks else []
+    observed = None
+    if public_receipt is not None:
+        review = load_review(
+            layout,
+            public_receipt,
+            market_receipt=entry.receipt_sha256,
+            trade_date=day,
+            market_available=entry.decision_time,
+            as_of=cutoff,
+        )
+        observed = project_observed(review, public_receipt, {s["symbol"] for s in stocks})
+    rows = (
+        _cross_section(layout, stocks, day, refs, attribution, observed) if day and stocks else []
+    )
     ranked = sum(row["ranking"] is not None for row in rows)
     return {
-        "format": _FORMAT,
+        "format": _FORMAT if observed is None else "monthly-valuation-observed.v1",
+        **(
+            {"public_inputs": observed.metadata, "historical_signal_authorized": False}
+            if observed
+            else {}
+        ),
         "policy": POLICY.model_dump(mode="json"),
         "as_of": utc_text(cutoff),
         "trade_date": day.isoformat() if day else None,
@@ -183,6 +211,14 @@ def archive(layout: LakeLayout, report: dict[str, Any]) -> str:
         target=layout.reports / "monthly-valuation" / f"{digest}.json",
         payload=payload,
     )
+    if "public_inputs" in report:
+        from ashare_decision_engine.reporting.observed_valuation import render_observed
+
+        publish_immutable_bytes(
+            root=resolve_existing_root(layout.root),
+            target=layout.reports / "monthly-valuation" / f"{digest}.csv",
+            payload=render_observed(report, digest),
+        )
     return digest
 
 
@@ -201,7 +237,16 @@ def replay(layout: LakeLayout, digest: str) -> dict[str, Any]:
         as_of=datetime.fromisoformat(saved["as_of"]),
         receipt=saved["market"]["receipt_sha256"],
         refs=SilverInputs.model_validate(refs) if refs is not None else None,
+        public_receipt=saved.get("public_inputs", {}).get("receipt_sha256"),
     )
     if canonical_json_bytes(rebuilt) != raw:
         raise ValueError("valuation failed replay")
+    if "public_inputs" in rebuilt:
+        from ashare_decision_engine.reporting.observed_valuation import render_observed
+
+        _, csv = read_regular_file_without_symlinks(
+            layout.reports / "monthly-valuation" / f"{digest}.csv"
+        )
+        if csv != render_observed(rebuilt, digest):
+            raise ValueError("valuation CSV failed replay")
     return rebuilt
