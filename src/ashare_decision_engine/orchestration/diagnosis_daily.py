@@ -13,6 +13,7 @@ from ashare_decision_engine.orchestration import (
     diagnosis_funding,
     diagnosis_market,
     diagnosis_month,
+    diagnosis_recheck,
 )
 from ashare_decision_engine.orchestration.diagnosis_context import collect_context
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
@@ -25,10 +26,18 @@ from ashare_decision_engine.storage.layout import LakeLayout
 type Notice = Callable[[Row], None]
 
 
-def _enrich(layout: LakeLayout, data: Row, count: int, watch: str | None, emit: Notice) -> Row:
+def _enrich(
+    layout: LakeLayout,
+    data: Row,
+    count: int,
+    watch: str | None,
+    emit: Notice,
+    *,
+    repeat: list[str] | None = None,
+) -> Row:
     """Small explicit scope. Never roll forward a prior detail or a chart to a new session."""
     c = data["center"]
-    symbols = priority(data)[:count]
+    symbols = priority(data)[:count] if repeat is None else list(repeat)
     if watch and watch in c["rows"] and watch not in symbols:
         symbols.insert(0, watch)
     args = inputs(data)
@@ -61,6 +70,9 @@ def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
         args.update(quality=monthly["quality"], tape=monthly["tape"])
     run["phase"] = "MARKET"
     retry_market = run["force"] and any(a["error"] or "fallback" in a for a in old["sources"])
+    recheck = bool(run.get("lateCheck"))
+    if recheck and diagnosis_recheck.missing_market(old):
+        retry_market = True
     if old["through"] != run["through"] or retry_market:
         args["panel"] = diagnosis_market.capture(
             layout.reports, until=through, previous=old["panel"], emit=emit
@@ -75,9 +87,11 @@ def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
         successful = {(a["provider"], a["day"]) for a in old["sources"] if not a["error"]}
         if any(tuple(pair) in successful for pair in run["gaps"]["market"]):
             raise ValueError("same-session refresh would lose market evidence")
-    if not same:
+    if recheck and not same:
+        raise ValueError("late observation changed the session window")
+    if not same or recheck:
         args["reviews"] = []
-    if panel.digest != old["panel"]:
+    if panel.digest != old["panel"] or recheck:
         for name in ("contexts", "sentiments", "agents", "documents"):
             args.pop(name, None)
     run["phase"] = "FUNDAMENTALS"
@@ -126,6 +140,7 @@ def cycle(
     network: bool = False,
     through: date | None = None,
     force: bool = False,
+    revisit: bool = False,
     count: int = 0,
     watch: str | None = None,
     emit: Notice = lambda _: None,
@@ -159,6 +174,14 @@ def cycle(
         phase="PLAN",
         gaps={},
     )
+    recheck = False
+    if revisit and not refresh and through is None:
+        due = diagnosis_recheck.next_check(
+            center, diary.history(layout, seed), original, count, watch
+        )
+        if due is not None and start >= due:
+            run.update(lateCheck=diagnosis_recheck.VERSION, due=due.isoformat())
+            recheck = refresh = True
     emit({**run, "stage": "PLAN", "refresh": refresh, "network": network})
     if not network:
         return original, base, run
@@ -167,7 +190,19 @@ def cycle(
         # A historical date is a reconstruction only. Never enrich it with live titles.
         if until == today and (watch or (refresh and count)):
             run["phase"] = "SHORTLIST"
-            fresh = _enrich(layout, fresh, count if refresh else 0, watch, emit)
+            fresh = _enrich(
+                layout,
+                fresh,
+                count if refresh else 0,
+                watch,
+                emit,
+                repeat=diagnosis_recheck.scope(center) if recheck else None,
+            )
+        if recheck and not diagnosis_recheck.improves(center, fresh["center"], run):
+            run["phase"] = "UNCHANGED"
+            entry = diary.publish(layout, run, original, base, error=None)
+            emit({**entry, "stage": "REUSED"})
+            return original, base, entry
         if fresh is base:
             for item in diary.history(layout, seed):
                 if (

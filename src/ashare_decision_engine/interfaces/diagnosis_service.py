@@ -60,8 +60,15 @@ class _Job:
             i += 1
 
 
+def _remaining(stamp: str) -> float:
+    age = (datetime.now(UTC) - datetime.fromisoformat(stamp)).total_seconds()
+    return CACHE_SECONDS - age if 0 <= age < CACHE_SECONDS else 0.0
+
+
 class ReviewCache:
     """Coalesce identical requests. A client disconnect never aborts an audit receipt."""
+
+    failure = "REVIEW_UNAVAILABLE"
 
     def __init__(self, layout: LakeLayout, bundle: str, data: Row):
         self.layout = layout
@@ -93,33 +100,83 @@ class ReviewCache:
                 else:
                     job.send({**event, "symbol": symbol})
         except Exception:
-            job.send(dict(stage="ERROR", symbol=symbol, error="REVIEW_UNAVAILABLE"))
+            job.send(dict(stage="ERROR", symbol=symbol, error=self.failure))
         finally:
             with self.lock, job.condition:
                 job.complete = True
                 job.expires = monotonic() + CACHE_SECONDS if cached else 0.0
                 job.condition.notify_all()
 
+    def _prepared(self, symbol: str) -> _Job | None:
+        """Reuse a verified daily review only for the remainder of its original TTL."""
+        center = self.data["center"]
+        detail = center.get("details", {}).get(symbol)
+        if (
+            not detail
+            or detail["symbol"] != symbol
+            or detail["trade_date"] != center["market"]["day"]
+            or detail["status"] in {"UNAVAILABLE", "CONFLICT"}
+        ):
+            return None
+        remaining = _remaining(detail["decision_time"])
+        if not remaining:
+            return None
+        expires = monotonic() + remaining
+        packet = save_review(self.layout, self.bundle, self.data, symbol, detail)
+        line = _line(dict(stage="FINAL", symbol=symbol, cached=True, **packet))
+        return _Job(updates=[line], complete=True, expires=expires)
+
     def get(self, symbol: str, force: bool) -> Iterator[bytes]:
         with self.lock:
             existing = self.jobs.get(symbol)
             if existing and not existing.complete:
                 return existing.stream()
+            if existing is None and not force and self.data.get("diary"):
+                try:
+                    existing = self._prepared(symbol)
+                except Exception:
+                    # Match the live worker's failure boundary on a damaged local receipt.
+                    return iter([_line(dict(stage="ERROR", symbol=symbol, error=self.failure))])
+                if existing:
+                    self._reserve()
+                    self.jobs[symbol] = existing
             if existing and not force and existing.expires > monotonic():
                 self.jobs.move_to_end(symbol)
                 return iter([_line({"stage": "CACHE", "symbol": symbol}), existing.updates[-1]])
             if sum(not j.complete for j in self.jobs.values()) >= MAX_ACTIVE:
                 raise HTTPException(429, "busy")
-            if len(self.jobs) >= CACHE_ITEMS:
-                del self.jobs[next(k for k, j in self.jobs.items() if j.complete)]
+            if symbol not in self.jobs:
+                self._reserve()
             job = _Job()
             self.jobs[symbol] = job
             Thread(target=self._run, args=(symbol, job), daemon=True).start()
             return job.stream()
 
+    def _reserve(self) -> None:
+        if len(self.jobs) >= CACHE_ITEMS:
+            del self.jobs[next(k for k, j in self.jobs.items() if j.complete)]
+
 
 class ContextCache(ReviewCache):
     """Use independent jobs so a slow source cannot block the core assessment."""
+
+    failure = "CONTEXT_UNAVAILABLE"
+
+    def _prepared(self, symbol: str) -> _Job | None:
+        center = self.data["center"]
+        row = center.get("research", {}).get(symbol)
+        if (
+            not row
+            or row["symbol"] != symbol
+            or row["day"] != center["market"]["day"]
+            or not any(not a["error"] for a in row["attempts"])
+        ):
+            return None
+        remaining = _remaining(row["observed"])
+        if not remaining:
+            return None
+        line = _line(dict(stage="FINAL", symbol=symbol, receipt=row["sha"]))
+        return _Job(updates=[line], complete=True, expires=monotonic() + remaining)
 
     def _run(self, symbol: str, job: _Job) -> None:
         cached = False
@@ -129,7 +186,7 @@ class ContextCache(ReviewCache):
                     cached = any(not a["error"] for a in event["attempts"])
                 job.send(event)
         except Exception:
-            job.send(dict(stage="ERROR", symbol=symbol, error="CONTEXT_UNAVAILABLE"))
+            job.send(dict(stage="ERROR", symbol=symbol, error=self.failure))
         finally:
             with self.lock, job.condition:
                 job.complete = True

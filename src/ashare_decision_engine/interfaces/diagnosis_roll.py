@@ -12,7 +12,12 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ashare_decision_engine.interfaces.diagnosis_service import create_center
-from ashare_decision_engine.orchestration import diagnosis_daily, diagnosis_market, diagnosis_month
+from ashare_decision_engine.orchestration import (
+    diagnosis_daily,
+    diagnosis_market,
+    diagnosis_month,
+    diagnosis_recheck,
+)
 from ashare_decision_engine.reporting import diagnosis_diary as diary
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -49,7 +54,8 @@ class DailyCenter:
         return (
             self.through < until
             or self.cohort != diagnosis_month.target(until, now)
-            or not self.online
+            or (self.next_check is not None and now >= self.next_check)
+            or (not self.online and not self.late_attempt)
         )
 
     def refresh(self) -> None:
@@ -62,6 +68,7 @@ class DailyCenter:
                 count=self.count,
                 watch=self.watch,
                 network=True,
+                revisit=True,
                 emit=self.emit,
             )
             entries = diary.history(self.layout, self.seed)
@@ -90,6 +97,10 @@ class DailyCenter:
             self.through = date.fromisoformat(data["center"]["through"])
             self.cohort = data["date"][:7]
             self.day = data["center"]["market"]["day"]
+            self.next_check = diagnosis_recheck.next_check(
+                data["center"], entries, bundle, self.count, self.watch
+            )
+            self.late_attempt = bool(run.get("lateCheck"))
             self.online = online
             self.bundle = bundle
             self.current = server
