@@ -247,50 +247,147 @@ test("no fabricated charts from a close-only detail or from another trading day"
   assert.equal(charts.part(s), null);
 });
 
-test("a submission preview shows only the pinned receipt and cannot rearm payment", async () => {
-  const id = "DEMO1";
-  let body = "", previous = null;
-  const calls = [];
-  const ui = loadResearch("diagnosis_research_online.js", "AgentNet", {
-    D: { session: "demo", center: { details: {} } },
-    S: { id, page: "stock" },
+function analysisFixture(previous = null) {
+  const id = "DEMO1", day = "2026-01-21";
+  const items = [{ id: 1, title: "虚构公告", time: day, kind: "notice", media: "示例", source: "demo" }];
+  const news = { symbol: id, name: "示例", items, fingerprint: "f".repeat(64), cutoff: day + "T15:00:00+08:00" };
+  const record = { news, detail: "d".repeat(64), sha: "c".repeat(64) };
+  const c = { market: { day }, reports: { [id]: { state: "WAIT" } }, details: { [id]: { sha: record.detail } } };
+  const snapshot = {
+    symbol: id, request: "a".repeat(64), external: false, previous,
+    public: { symbol: id, name: news.name, items: items.map((r) => ({ ...r })), facts: { closeDay: day } },
+  };
+  const S = { id, page: "stock" }, calls = [], messages = [];
+  const AgentPanel = { busy: {}, errors: {}, saved: {}, labels: () => c.agents?.[id] };
+  const perms = { actionable: false, execution_authorized: false, historical_signal_authorized: false, policy_use_authorized: false };
+  const model = { sha: "b".repeat(64), request: snapshot.request, weight: 0, fingerprint: news.fingerprint };
+  const result = { ...perms, newsWeight: 0, baseline: "WAIT" };
+  const history = {
+    ...perms, symbol: id, day, sha: "e".repeat(64), result, detail: record.detail,
+    context: record.sha, documents: null, eventReceipt: model.sha,
+  };
+  const reply = { symbol: id, history, model };
+  const runtime = {
+    D: { session: "demo", center: c }, S, AgentPanel,
     Center: { active: {}, errors: {}, stale: () => false, patch: () => {} },
-    Stories: { pending: {}, errors: {}, get: () => ({ sha: "c", news: { fingerprint: "f" } }) },
-    AgentPanel: { busy: {}, errors: {}, saved: {} },
+    Stories: { pending: {}, errors: {}, get: () => record },
     AbortSignal: { timeout: () => undefined },
-    modal: (title, html) => { body = title + html; },
-    esc: (text) => String(text).replaceAll("<", "&lt;"),
-    button: (name) => "[" + name + "]",
-    tip: String,
-    day: String,
-    fetch: async (path, { headers }) => {
-      calls.push(headers["X-Mode"]);
-      assert.equal(headers["X-Consent"], undefined);
-      return { ok: true, json: async () => ({
-        symbol: id, request: "a".repeat(64), external: false, previous,
-        public: {
-          name: "虚构样本", symbol: id, facts: { positive: {}, adverse: {} },
-          items: [{ id: 1, title: "<img>", source: "demo", media: "示例", time: "2025-01-22" }],
-        },
-      }) };
+    showToast: (text) => messages.push(text),
+    fetch: async (path, opts) => {
+      calls.push({ path, ...opts });
+      const mode = opts.headers["X-Mode"];
+      if (runtime.onRequest) runtime.onRequest(mode);
+      return { ok: true, json: async () => (mode === "preview" ? snapshot : reply) };
     },
-  });
-  await ui.call(id, "preview");
-  assert.match(body, /lensAgentPaid/);
+  };
+  const net = loadResearch("diagnosis_research_online.js", "AgentNet", runtime);
+  const key = net.key(id);
+  return { id, runtime, c, record, snapshot, calls, messages, reply, net, run: () => net.call(id, "analyze", key) };
+}
+
+test("one intentional sentiment click validates locally and issues one digest-bound request", async () => {
+  const { run, runtime, net, id, c, calls, snapshot, reply } = analysisFixture();
+  await net.call(id, "paid");
+  await net.call(id, "preview");
+  await net.call(id, "analyze", "wrong-stock-or-old-view");
+  assert.equal(calls.length, 0);
+  await Promise.all([run(), run()]);
+  await run();
+  assert.deepEqual(calls.map((x) => x.headers["X-Mode"]), ["preview", "paid"]);
+  assert.equal(calls[0].headers["X-Consent"], undefined);
+  assert.equal(calls[1].headers["X-Consent"], "paid-public-research-v1");
+  assert.equal(calls[1].headers["X-Request"], snapshot.request);
+  for (const req of calls) {
+    assert.equal(req.path, "/local/agent/" + id);
+    assert.equal(req.method, "POST");
+    assert.equal(req.body, undefined);
+    assert.equal(req.redirect, "error");
+    assert.equal(req.headers["X-Titles"], reply.model.fingerprint);
+    assert.equal(req.headers["X-Detail"], reply.history.detail);
+    assert.equal(req.headers["X-Context"], reply.history.context);
+  }
+  assert.equal(c.agents[id], reply.model);
+  assert.equal(runtime.AgentPanel.saved[id], reply.history.sha);
+  assert.equal(c.reports[id].state, "WAIT");
+  assert.deepEqual(runtime.AgentPanel.errors, {});
+});
+
+test("a prior result is attached without payment, rejected and pending claims are terminal", async () => {
+  const cached = analysisFixture({ error: null, sha: "b".repeat(64) });
+  await cached.run();
+  assert.deepEqual(cached.calls.map((x) => x.headers["X-Mode"]), ["preview", "save"]);
+  assert(cached.calls.every((x) => !x.headers["X-Consent"]));
+  assert.equal(cached.c.agents[cached.id], cached.reply.model);
   const validation = { code: "QUOTE", title: 1 };
   for (const [record, message] of [
     [{ error: "PENDING" }, /未重复调用/],
     [{ error: "VALIDATION" }, /没有记录具体失败项/],
     [{ error: "VALIDATION", validation, usage: { total_tokens: 15 } }, /第 1 条标题.*15 tokens/],
-    [{ error: null, sha: "b".repeat(64) }, /通过核验的事件结果/],
+    [{ error: "TRANSPORT" }, /不.*重试/],
   ]) {
-    previous = record;
-    body = "";
-    await ui.call(id, "preview");
-    assert.match(body, message);
-    assert.match(body, /&lt;img>/);
-    assert.doesNotMatch(body, /lensAgentPaid|<img>/);
-    await ui.call(id, "paid");
+    const { run, calls, runtime, id } = analysisFixture(record);
+    await run();
+    assert.match(runtime.AgentPanel.errors[id], message);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].headers["X-Consent"], undefined);
+    assert.deepEqual(runtime.AgentPanel.busy, {});
   }
-  assert.deepEqual(calls, Array(5).fill("preview"));
+});
+
+test("changing stock, receipt, cutoff or input during the internal lookup cancels transmission", async () => {
+  for (const change of [
+    ({ runtime }) => { runtime.S.id = "DEMO2"; },
+    ({ runtime }) => { runtime.S.page = "find"; },
+    ({ runtime }) => { runtime.Center.stale = () => true; },
+    ({ record }) => { record.sha = "0".repeat(64); },
+    ({ record }) => { record.news.fingerprint = "0".repeat(64); },
+    ({ c, id }) => { c.details[id].sha = "0".repeat(64); },
+    ({ snapshot }) => { snapshot.public.items[0].title = "被替换的标题"; },
+    ({ snapshot }) => { snapshot.request = "invalid"; },
+    ({ snapshot }) => { delete snapshot.previous; },
+    ({ snapshot }) => { snapshot.external = true; },
+    ({ snapshot }) => { snapshot.public.facts.closeDay = "2026-01-20"; },
+  ]) {
+    const f = analysisFixture();
+    f.runtime.onRequest = () => change(f);
+    await f.run();
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0].headers["X-Mode"], "preview");
+    assert.equal(f.calls[0].headers["X-Consent"], undefined);
+    assert.equal(f.c.agents, undefined);
+  }
+});
+
+test("no retry on connection loss, malformed or mismatched event replies", async () => {
+  for (const change of [
+    () => { throw Error(); },
+    ({ reply }) => { reply.history.context = "expired"; },
+    ({ reply }) => { reply.model.request = "other"; },
+    ({ reply }) => { reply.model.weight = 1; },
+    ({ reply }) => { reply.history.result.actionable = true; },
+  ]) {
+    const f = analysisFixture();
+    f.runtime.onRequest = (mode) => { if (mode === "paid") change(f); };
+    await f.run();
+    assert.deepEqual(f.calls.map((x) => x.headers["X-Mode"]), ["preview", "paid"]);
+    assert.match(f.runtime.AgentPanel.errors[f.id], /不自动重试/);
+    assert.equal(f.c.agents, undefined);
+  }
+});
+
+test("unready, offline, stale or empty pages cannot submit sentiment", async () => {
+  for (const change of [
+    ({ runtime }) => { runtime.D.session = ""; },
+    ({ runtime }) => { runtime.D.sample = true; },
+    ({ runtime, id }) => { runtime.Center.active[id] = {}; },
+    ({ runtime, id }) => { runtime.Stories.errors[id] = "error"; },
+    ({ runtime }) => { runtime.Center.stale = () => true; },
+    ({ record }) => { record.news.items = []; },
+    ({ record }) => { record.detail = "old"; },
+  ]) {
+    const f = analysisFixture();
+    change(f);
+    await f.run();
+    assert.equal(f.calls.length, 0);
+  }
 });

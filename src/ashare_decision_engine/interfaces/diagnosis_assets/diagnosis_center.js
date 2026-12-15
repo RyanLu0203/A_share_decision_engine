@@ -708,20 +708,18 @@ const Center = (() => {
       $(".lensNav")?.scrollIntoView({ block: "start" });
       return;
     }
-    if (a === "lensAgentCancel") return $("#detail").close();
-    if (!offline && a.startsWith("lensAgent")) {
+    if (!offline && a.startsWith("lensAgent") && L.opinions) {
       const route = {
-        lensAgentPreview: "preview",
-        lensAgentPaid: "paid",
+        lensAgentAnalyze: "analyze",
         lensAgentHistory: "history",
         lensAgentSave: "save",
         lensAgentDocuments: "documents",
       }[a];
-      if (route && (route !== "paid" || v === S.id)) return AgentNet.call(S.id, route);
+      if (route) return AgentNet.call(S.id, route, v);
       return;
     }
-    if (a === "lensAnalyze") return Stories.consent(S.id);
-    if (a === "lensConsent" && !offline && !stale()) return CenterNet.confirm(v);
+    if (a === "lensAnalyze" && !offline && !L.opinions && !stale())
+      return CenterNet.analyzeTitles(v);
     if (a === "lensInput") {
       $("#global").focus();
       return;

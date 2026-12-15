@@ -1,7 +1,6 @@
-/* Online only. Explicit preview and consent bind to the server's exact whitelisted facts. */
+/* Online only. A click is bound to one exact, server-validated public input. */
 const AgentNet = (() => {
-  const c = D.center,
-    views = {};
+  const c = D.center;
   const waiting = (id) =>
     Center.stale() ||
     D.sample ||
@@ -55,36 +54,66 @@ const AgentNet = (() => {
       "X-Titles": r?.news.fingerprint || "",
     };
   }
+  function key(id) {
+    const r = Stories.get(id);
+    return [id, c.market.day, c.details[id]?.sha || "", r?.sha || "", r?.news.fingerprint || ""].join("|");
+  }
+
+  // One deliberate click. Resolve the digest locally before the one possible external request.
+  function current(id, intent) {
+    const r = Stories.get(id);
+    return (
+      S.page === "stock" && S.id === id && !waiting(id) && key(id) === intent &&
+      r?.news.items.length > 0 && r.news.items.length <= 8 &&
+      r.news.symbol === id && r.news.cutoff.slice(0, 10) === c.market.day &&
+      // Preloaded archives bind details through the page. Streamed contexts also carry a link.
+      (!Object.hasOwn(r, "detail") || (r.detail || "") === (c.details[id]?.sha || "")) &&
+      !AgentPanel.labels(id)
+    );
+  }
+  function matches(input, id) {
+    const news = Stories.get(id).news;
+    return (
+      input.external === false && input.symbol === id &&
+      /^[a-f0-9]{64}$/.test(input.request) &&
+      input.public?.symbol === id && input.public.name === news.name &&
+      input.public.facts?.closeDay === c.market.day &&
+      Array.isArray(input.public.items) && input.public.items.length === news.items.length &&
+      input.public.items.every((item, n) =>
+        ["id", "time", "title", "kind", "media", "source"].every((k) => item[k] === news.items[n][k])
+      ) &&
+      Object.hasOwn(input, "previous")
+    );
+  }
   const paused = AgentPanel.busy;
   function reset(id) {
     delete AgentPanel.saved[id];
     delete AgentPanel.errors[id];
-    delete views[id];
     if (c.opinions) delete c.opinions[id];
     if (c.agents) delete c.agents[id];
   }
-  async function call(id, mode) {
-    const paid = mode === "paid",
-      history = mode === "history";
-    if (paused[id] || Center.stale() || (!history && waiting(id))) return;
-    if (paid && (!views[id] || S.id !== id)) return;
+  async function call(id, mode, intent = "") {
+    const analyze = mode === "analyze", history = mode === "history";
+    if (!["save", "analyze", "history", "documents"].includes(mode)) return;
+    if (paused[id] || Center.stale() || !D.session || D.sample || (!history && waiting(id))) return;
+    if (analyze && !current(id, intent)) return;
     const scope = identity(id);
-    paused[id] = true;
+    paused[id] = analyze ? "analyze" : true;
     delete AgentPanel.errors[id];
-    if (paid) $("#detail").close();
     if (!history) Center.patch(id);
-    try {
+    let paid = false;
+    async function request(action, digest) {
       const response = await fetch("/local/agent/" + encodeURIComponent(id), {
         method: "POST",
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(paid || mode === "documents" ? 180000 : 25000),
+        signal: AbortSignal.timeout(action === "paid" || action === "documents" ? 180000 : 25000),
         headers: {
           "X-Research-Session": D.session,
-          "X-Mode": mode,
+          "X-Mode": action,
           ...scope,
-          ...(paid ? { "X-Consent": "paid-public-research-v1", "X-Request": views[id] } : {}),
+          ...(action === "paid" ? { "X-Consent": "paid-public-research-v1", "X-Request": digest } : {}),
         },
       });
       if (!response.ok) {
@@ -92,8 +121,36 @@ const AgentNet = (() => {
         if (response.status === 429) AgentPanel.errors[id] = "正在核对另一份证据，请稍后再查看。";
         throw Error();
       }
-      const r = await response.json();
-      if (r.symbol !== id || JSON.stringify(scope) !== JSON.stringify(identity(id))) throw Error();
+      const result = await response.json();
+      if (result.symbol !== id || JSON.stringify(scope) !== JSON.stringify(identity(id))) throw Error();
+      return result;
+    }
+    try {
+      let r;
+      if (analyze) {
+        const input = await request("preview");
+        if (!current(id, intent) || !matches(input, id)) {
+          AgentPanel.errors[id] = "股票或公开输入已变化，未发送模型请求。";
+          return;
+        }
+        if (input.previous === null) {
+          paid = true;
+          r = await request("paid", input.request);
+        } else if (input.previous?.error) {
+          const ref = /^[a-f0-9]{64}$/.test(input.previous.sha)
+            ? " · 回执 " + input.previous.sha.slice(0, 12)
+            : "";
+          AgentPanel.errors[id] = receiptText(input.previous) + " 已有提交记录，本次未再请求模型。" + ref;
+          return;
+        } else {
+          if (input.previous?.error !== null || !/^[a-f0-9]{64}$/.test(input.previous.sha)) throw Error();
+          r = await request("save");
+          if (r.model?.sha !== input.previous.sha) throw Error();
+        }
+        if (r.model && r.model.request !== input.request) throw Error();
+      } else {
+        r = await request(mode);
+      }
       if (history) {
         if (S.page !== "stock" || S.id !== id) return;
         modal(
@@ -115,51 +172,13 @@ const AgentNet = (() => {
         );
         return;
       }
-      if (mode === "preview") {
-        if (
-          S.id !== id ||
-          S.page !== "stock" ||
-          r.external !== false ||
-          r.public.symbol !== id ||
-          !/^[a-f0-9]{64}$/.test(r.request)
-        )
-          return;
-        const headlines = r.public.items
-          .map((e) => `<article>${e.id}　${esc(e.title)}<p>${esc(e.media)} · ${esc(e.source)} · ${esc(e.time)}</p></article>`)
-          .join("");
-        if (r.previous) {
-          delete views[id];
-          const prev = r.previous;
-          if (prev.error) AgentPanel.errors[id] = receiptText(prev);
-          const ref = /^[a-f0-9]{64}$/.test(prev.sha) ? "<code>" + esc(prev.sha) + "</code>" : "";
-          modal(
-            "本次输入已有提交记录",
-            `<div class="lensDocs"><h3>${esc(r.public.name)} · ${esc(id)}</h3>
-            ${tip(esc(receiptText(prev)), prev.error ? "warn" : "")}
-            <p>本次只查看本机记录，未发送请求。相同输入不会重复提交。</p>
-            <details><summary>核对这次输入的 ${r.public.items.length} 条标题</summary>${headlines}</details>
-            ${ref}<div class="agentActions">${button("lensAgentCancel", "返回研究判断", "", "btn")}</div></div>`,
-          );
-          return;
-        }
-        views[id] = r.request;
-        const f = r.public.facts;
-        modal(
-          "确认一次 DeepSeek 事件研究",
-          `<div class="lensDocs">
-        ${tip("只发送以下公开标题、来源、日期和计算指标。共用一次请求，输出上限 3,600 tokens，按 DeepSeek 账户计费。相同请求有缓存时直接复用。")}
-        <h3>${esc(r.public.name)} · ${esc(id)} · ${day(f.closeDay)}</h3>
-        <p>财报期末 ${day(f.period)}。${esc([...Object.values(f.positive), ...Object.values(f.adverse)].join("，") || "没有可引用的变化指标")}</p>
-        ${headlines}
-        <p>模型只解释证据，无法下单或修改分数。Mac 可能弹出钥匙串授权。</p>
-        <div class="agentActions">${button("lensAgentPaid", "确认发送并计费一次", id, "btn primary")}${button("lensAgentCancel", "取消", "", "btn")}</div></div>`,
-        );
-        return;
-      }
       const h = r.history;
       if (
         h.symbol !== id ||
         h.day !== c.market.day ||
+        (h.context || "") !== scope["X-Context"] ||
+        (h.detail || "") !== scope["X-Detail"] ||
+        (h.eventReceipt || null) !== (r.model?.sha || null) ||
         h.result.newsWeight !== 0 ||
         h.result.baseline !== c.reports[id].state ||
         [h, h.result].some((o) =>
@@ -193,6 +212,8 @@ const AgentNet = (() => {
       if (r.documents) c.documents[id] = r.documents;
       else delete c.documents[id];
       if (r.failure) AgentPanel.errors[id] = receiptText(r.failure);
+      else if (analyze && r.model && S.page === "stock" && S.id === id)
+        showToast(paid ? "情绪分析已完成，研究判断已更新。" : "已复用本机结果，未重新请求。");
     } catch {
       AgentPanel.errors[id] ??= paid
         ? "请求未确认，请核对本地记录与账单，不自动重试。"
@@ -201,10 +222,9 @@ const AgentNet = (() => {
           : "当前本地研究记录不可用，未提交模型请求。";
       if (history) showToast(AgentPanel.errors[id]);
     } finally {
-      if (paid) delete views[id];
       delete paused[id];
       Center.patch(id);
     }
   }
-  return { call, reset };
+  return { call, reset, key };
 })();

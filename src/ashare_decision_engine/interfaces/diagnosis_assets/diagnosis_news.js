@@ -57,7 +57,7 @@ const Stories = (() => {
     const stopped =
       Center.active[id] || Center.errors[id] || pending[id] || errors[id] || Center.stale();
     const live = D.session && !D.sample;
-    const tagValue = paying[id]
+    const tagValue = paying[id] || AgentPanel.busy[id] === "analyze"
       ? "分析中"
       : result
         ? D.sample
@@ -88,30 +88,24 @@ const Stories = (() => {
     const counts = result
       ? `<div class="newsCounts">${["正向", "中性", "负向", "不确定"].map((k) => `<div><small>${k}</small><b>${result.counts[k]}</b></div>`).join("")}</div>`
       : "";
-    const trigger =
-      D.center.opinions && news.items.length
-        ? button(
-            "lensJump",
-            D.center.agents?.[id] ? "查看事件影响" : "研究事件影响",
-            "agent",
-            "btn secondary",
-          )
+    const agent = !!D.center.opinions;
+    const direct = agent ? AgentPanel.analyzeButton(id, stopped) : "";
+    const trigger = direct || (
+      agent && news.items.length
+        ? button("lensJump", AgentPanel.labels(id) ? "查看事件影响" : "研究事件影响", "agent", "btn secondary")
         : live && news.items.length && !result
-          ? button(
-              "lensAnalyze",
-              paying[id] ? "分析中…" : "用 DeepSeek 分析",
-              "",
-              "btn secondary",
-              "",
-              stopped || paying[id] ? "disabled" : "",
-            )
-          : "";
+          ? button("lensAnalyze", paying[id] ? "分析中…" : "情绪分析",
+              [id, record.sha, news.fingerprint].join("|"), "btn primary",
+              "情绪分析 · 点击即调用 DeepSeek，新请求按账户计费",
+              stopped || paying[id] ? "disabled" : "")
+          : ""
+    );
     const explanation = result
       ? `${news.items.length} 条标题合并为 ${result.events} 组事件。同一事件出现不同方向，合并为不确定。${esc(reply.model)}，${D.sample ? "仅用于演示" : "核对于 " + clock(reply.completed)}。`
       : !news.items.length
         ? "本次没有符合公司和时间条件的标题。缺失保留为空。"
         : live
-          ? "点击后可先查看发送范围，确认后才会调用计费接口。"
+          ? agent ? "" : "点击即用 DeepSeek 分析本批公开标题、类别和时间，按账户计费。"
           : "按发布时间列出。打开本机联网版可选择 DeepSeek 分析。";
     const warnings = record.attempts
       .filter((x) => x.provider.endsWith("_news") && x.error)
@@ -121,34 +115,11 @@ const Stories = (() => {
       first +
       note +
       counts +
-      `<div class="newsLead"><p>${explanation} 情绪权重为 0。${result ? "只校验引文存在，分类仍需人工复核。" : ""}</p>${trigger}</div>
+      `<div class="newsLead"><p>${direct ? AgentPanel.feeNote : ""} ${explanation} 情绪权重为 0。${result ? "只校验引文存在，分类仍需人工复核。" : ""}</p>${trigger}</div>
+      ${agent && AgentPanel.errors[id] ? tip(esc(AgentPanel.errors[id]), "warn") : ""}
       ${modelErrors[id] ? tip(esc(modelErrors[id]), "warn") : ""}
       <div>${news.items.map((v, i) => entry(v, result?.items[i])).join("")}</div>
       <footer><p>${news.eligible} 条符合条件，展示 ${news.items.length} 条。${count}</p>${button("lensSource", "查来源 " + icon("right", 13), "", "link")}</footer></section>`
-    );
-  }
-  function consent(id) {
-    const record = get(id),
-      news = record?.news;
-    if (
-      !D.session ||
-      !news?.items.length ||
-      paying[id] ||
-      record.sentiment?.result ||
-      Center.stale() ||
-      pending[id] ||
-      errors[id] ||
-      Center.active[id] ||
-      Center.errors[id]
-    )
-      return;
-    modal(
-      "确认一次标题分析",
-      `<div class="lensDocs">
-      <p>仅将 ${esc(news.name)}（${esc(news.symbol)}）及下列 ${news.items.length} 条公开标题、类别和发布时间发送至 DeepSeek 官方接口。使用 deepseek-flash，输出上限 1,600 tokens，按你的 API 账户计费。</p>
-      <p>不发送持仓、自选、财务底表或原文链接。结果只供阅读，不参与评分。</p>
-      ${news.items.map((r) => `<p>${r.id}. ${esc(r.title)}<br><small>${esc(r.time)}</small></p>`).join("")}
-      <div class="actions">${button("close", "取消", "", "btn")}${button("lensConsent", "确认发送并计费一次", id + "|" + record.sha + "|" + news.fingerprint, "btn primary")}</div></div>`,
     );
   }
   function audit(id) {
@@ -181,5 +152,5 @@ const Stories = (() => {
       <p>本批标题指纹</p><code>${esc(r.news.fingerprint)}</code>
       ${model ? `<p>${esc(model.requested)} · ${model.error ? "本轮失败" : num(model.usage?.total_tokens) + " tokens"} · ${clock(model.completed)}<br>${esc(model.endpoint)}</p><code>${esc(model.sha)}</code>` : ""}`;
   }
-  return { show, consent, audit, pending, errors, paying, modelErrors, labels, get, mini };
+  return { show, audit, pending, errors, paying, modelErrors, labels, get, mini };
 })();

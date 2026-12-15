@@ -313,6 +313,9 @@ def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
     # Before supplementary issuer checks, V1.5 displayed the same signed payload with
     # one earlier script and stylesheet. An unrecognised template is never accepted.
     view = view_payload(data)
+    # The initial V1.5 view predates the period-specific level audit and direct analysis.
+    if matches(view, "687c215045dc4b983f036dc9067cf7e064f796f4b94894dca7c2cc8817c161c1"):
+        return True
     if matches(view, "610448fcc459e0972c9f31e8869893f3c061e65694fe725522fba18aaabcab66"):
         return True
     if "opinions" in data["center"] or "funding" in data["center"]:

@@ -165,8 +165,8 @@ const CenterNet = (() => {
       Center.patch(id);
     }
   }
-  async function confirm(value) {
-    $("#detail").close();
+  async function analyzeTitles(value) {
+    if (D.sample || !D.session || L.opinions || S.page !== "stock") return;
     const [id, sha, fingerprint] = value.split("|"),
       item = Stories.get(id);
     if (
@@ -254,5 +254,5 @@ const CenterNet = (() => {
       await loadContext(id, false, true);
     if (L.opinions && !Stories.errors[id] && !Center.errors[id]) await AgentNet.call(id, "save");
   }
-  return { load, confirm };
+  return { load, analyzeTitles };
 })();

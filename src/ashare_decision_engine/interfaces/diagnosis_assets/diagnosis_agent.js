@@ -232,35 +232,37 @@ const AgentPanel = (() => {
   ${doc ? `<div class="proofGrid">${items}</div>` : "<p>只下载公开 PDF，在本机核对证券代码、报告标题和可识别的累计金额。不调用 DeepSeek。</p>"}
   </section>`;
   }
+  const feeNote = "点击即用 DeepSeek 分析最多 8 条公开标题、来源、日期与最多 5 项公开指标。新请求按账户计费，原回执自动复用。";
+  function analyzeButton(id, paused) {
+    if (!D.session || D.sample || Center.stale() || !Stories.get(id)?.news.items.length || labels(id))
+      return "";
+    return button(
+      "lensAgentAnalyze",
+      busy[id] === "analyze" ? "分析中…" : "情绪分析",
+      AgentNet.key(id),
+      "btn primary",
+      "情绪分析 · 点击即调用 DeepSeek，新请求按账户计费",
+      paused || busy[id] ? "disabled" : "",
+    );
+  }
   function modelSection(id, paused) {
     const m = evidence(id),
       local = D.sample || m?.mode === "LOCAL_CHECKLIST",
       count = Stories.get(id)?.news.items.length || 0;
-    const can = D.session && !D.sample && count && !Center.stale() && (!m || local);
-    const buttonText = busy[id] ? "处理中…" : "用 DeepSeek 研究事件";
-    const act = can
-      ? button(
-          "lensAgentPreview",
-          buttonText,
-          "",
-          "btn secondary",
-          "",
-          paused || busy[id] ? "disabled" : "",
-        )
-      : "";
+    const act = analyzeButton(id, paused);
     const caption = D.sample
       ? "用于演示的虚构标题与人工标签，未调用 DeepSeek。"
       : local
         ? "复用已核验的标题分类，影响与风险由本地规则整理。尚未运行新版模型请求。"
         : m
           ? `一次 ${esc(m.model)} 分析 · ${m.usage?.total_tokens || "未记录"} tokens · 已核对引文`
-          : "先预览发送范围，确认后才会调用计费接口。";
+          : "";
     const pending = D.sample
       ? "搜索 DEMO001 查看虚构的事件核对示例。"
       : !count
         ? "没有本期可用标题，无法判断新增信息。"
         : !D.session
-          ? "事件尚未分析。可在本机联网版查看发送范围并单独授权。"
+          ? "事件尚未分析。可在本机联网版点击「情绪分析」。"
           : "分析会核查引文、合并同一事实，并列出反面假设。";
     let selected = "";
     if (m && !local) {
@@ -271,7 +273,7 @@ const AgentPanel = (() => {
     return `<section class="panel agentEvents">
    ${cardTitle("新闻事件与经营影响", m ? `${count} 条标题 · ${m.groups.length} 个事件 · 情绪权重 0` : `最近 7 天 · ${count} 条可用标题`, act)}
    ${errors[id] ? tip(esc(errors[id]), "warn") : ""}
-   <p class="readingNote">${m || can ? caption : ""} ${!m ? pending : "标题间的一致表述可能来自同一消息源。过往财报和价格变化只作背景，无法证明消息的实际影响。"}</p>
+   <p class="readingNote">${act ? feeNote : ""} ${caption} ${!m ? pending : "标题间的一致表述可能来自同一消息源。过往财报和价格变化只作背景，无法证明消息的实际影响。"}</p>
    ${selected}${m && !local ? compareHeadlines(id, m) : ""}${m ? m.groups.map((g, k) => snippet(id, g, m, k)).join("") : ""}
    <footer>${nav("news", "查看逐条标题与公告")}${m ? button("lensSource", "查看证据回执", "", "link") : ""}</footer></section>`;
   }
@@ -331,5 +333,5 @@ const AgentPanel = (() => {
     ].filter((t) => t && Number.isFinite(Date.parse(t)));
     return times.sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   }
-  return { show, strip, audit, saved, busy, errors, labels, documents, evidence, asOf };
+  return { show, strip, audit, saved, busy, errors, labels, documents, evidence, asOf, analyzeButton, feeNote };
 })();
