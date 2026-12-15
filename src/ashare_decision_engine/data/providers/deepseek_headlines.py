@@ -8,9 +8,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from ashare_decision_engine.data.providers.common import unique_json_fields
 from ashare_decision_engine.data.providers.local_secrets import local_secret
@@ -55,6 +56,8 @@ def complete(
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """No redirects, retries, tools, logs of model payloads, or response-body exceptions."""
+    import httpx
+
     if allow_paid_call is not True or allow_source_transmission is not True or not api_key:
         raise ValueError("requires authorization")
     if len(payload) > 16000:

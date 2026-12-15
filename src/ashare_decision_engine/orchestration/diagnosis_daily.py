@@ -1,0 +1,216 @@
+"""One opt-in EOD cycle. Never call a language model, send orders or start a scheduler."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime
+
+from ashare_decision_engine.features.diagnosis_focus import priority
+from ashare_decision_engine.features.diagnosis_signals import MIN_COVERAGE
+from ashare_decision_engine.orchestration import (
+    diagnosis_filings,
+    diagnosis_funding,
+    diagnosis_market,
+    diagnosis_month,
+)
+from ashare_decision_engine.orchestration.diagnosis_context import collect_context
+from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
+from ashare_decision_engine.reporting import diagnosis_diary as diary
+from ashare_decision_engine.reporting.diagnosis_center import build_center, compose, inputs, restore
+from ashare_decision_engine.reporting.diagnosis_evidence import Row
+from ashare_decision_engine.storage.layout import LakeLayout
+
+type Notice = Callable[[Row], None]
+
+
+def _enrich(layout: LakeLayout, data: Row, count: int, watch: str | None, emit: Notice) -> Row:
+    """Small explicit scope. Never roll forward a prior detail or a chart to a new session."""
+    c = data["center"]
+    symbols = priority(data)[:count]
+    if watch and watch in c["rows"] and watch not in symbols:
+        symbols.insert(0, watch)
+    args = inputs(data)
+    changed = False
+    for code in symbols:
+        if code not in c["details"]:
+            for event in detail_events(layout, code, c["market"]["days"]):
+                if event["stage"] == "FINAL":
+                    detail = event["detail"]
+                    args["reviews"].append(detail["sha"])
+                    old = c.get("research", {}).get(code, {})
+                    if "sentiment" in old:
+                        args["sentiments"].remove(old["sentiment"]["sha"])
+                    if code in c.get("agents", {}):
+                        args["agents"].remove(c["agents"][code]["sha"])
+                    if code in c.get("documents", {}):
+                        args["documents"].remove(c["documents"][code]["sha"])
+                    changed = True
+                    emit(
+                        dict(
+                            stage="REVIEW", symbol=code, sha=detail["sha"], status=detail["status"]
+                        )
+                    )
+                else:
+                    emit({**event, "symbol": code})
+        if code not in c.get("research", {}):
+            for event in collect_context(layout, data, code):
+                if event["stage"] == "FINAL":
+                    args.setdefault("contexts", []).append(event["receipt"])
+                    changed = True
+                    emit({**event, "stage": "CONTEXT"})
+                else:
+                    emit(event)
+    return compose(layout, **args) if changed else data
+
+
+def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
+    old = base["center"]
+    args = inputs(base)
+    through = date.fromisoformat(run["through"])
+    if run["target"] < base["date"][:7]:
+        raise ValueError("monthly observation moved backwards")
+    if run["target"] != base["date"][:7]:
+        run["phase"] = "MONTH"
+
+        def update(event: Row) -> None:
+            if event["stage"] in {"MONTH_READY", "MONTH_FAILED"}:
+                run["monthReceipt"] = event["receipt"]
+            emit(event)
+
+        monthly = diagnosis_month.rollover(layout, run["target"], emit=update)
+        args.update(quality=monthly["quality"], tape=monthly["tape"])
+    run["phase"] = "MARKET"
+    retry_market = run["force"] and any(a["error"] or "fallback" in a for a in old["sources"])
+    if old["through"] != run["through"] or retry_market:
+        args["panel"] = diagnosis_market.capture(
+            layout.reports, until=through, previous=old["panel"], emit=emit
+        )
+    run["attemptedPanel"] = args["panel"]
+    panel = diagnosis_market.load_panel(layout.reports, args["panel"])
+    if panel.day < old["market"]["day"]:
+        raise ValueError("market observation moved backwards")
+    same = panel.days == old["market"]["days"]
+    run["gaps"]["market"] = [[a["provider"], a["day"]] for a in panel.clocks if a["error"]]
+    if same and run["gaps"]["market"]:
+        successful = {(a["provider"], a["day"]) for a in old["sources"] if not a["error"]}
+        if any(tuple(pair) in successful for pair in run["gaps"]["market"]):
+            raise ValueError("same-session refresh would lose market evidence")
+    if not same:
+        args["reviews"] = []
+    if panel.digest != old["panel"]:
+        for name in ("contexts", "sentiments", "agents", "documents"):
+            args.pop(name, None)
+    run["phase"] = "FUNDAMENTALS"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        filings = None
+        financing = None
+        if not same or run["force"] or "quarterly" not in args:
+            filings = pool.submit(
+                diagnosis_filings.collect,
+                layout.reports,
+                date.fromisoformat(panel.day),
+                previous=None if run["force"] else args.get("quarterly"),
+                emit=emit,
+            )
+        if not same or run["force"] or "funding" not in args:
+            financing = pool.submit(
+                diagnosis_funding.collect, layout.reports, panel.days, emit=emit
+            )
+        if financing:
+            args["funding"] = run["attemptedFunding"] = financing.result()
+        if filings:
+            args["quarterly"] = run["attemptedFilings"] = filings.result()
+            args.pop("agents", None)
+            args.pop("documents", None)
+    run["phase"] = "VERIFY"
+    fresh = compose(layout, **args)
+    market = fresh["center"]["market"]
+    if (
+        fresh["date"][:7] != run["target"]
+        or fresh["center"]["through"] != run["through"]
+        or market["quoted"] < len(fresh["stocks"]) * MIN_COVERAGE
+    ):
+        raise ValueError("incomplete coverage or mixed update dates")
+    for section in ("quarterly", "funding"):
+        rows = fresh["center"][section]
+        run["gaps"][section] = [s.get("job") or s["day"] for s in rows["sources"] if s["error"]]
+        if same and section in old and rows["complete"] < old[section]["complete"]:
+            raise ValueError("same-session refresh would lose verified data")
+    return fresh
+
+
+def cycle(
+    layout: LakeLayout,
+    seed: str,
+    *,
+    network: bool = False,
+    through: date | None = None,
+    force: bool = False,
+    count: int = 0,
+    watch: str | None = None,
+    emit: Notice = lambda _: None,
+) -> tuple[str, Row, Row]:
+    start = datetime.now(UTC)
+    today = diagnosis_market.last_cutoff(start)
+    until = through or today
+    if until > today or type(count) is not int or not 0 <= count <= 25:
+        raise ValueError("invalid completed day or review count")
+    original, base = diary.latest(layout, seed, until)
+    center = base["center"]
+    target = diagnosis_month.target(until, start)
+    if watch and watch not in center["rows"]:
+        raise ValueError("watch symbol outside current archive")
+    refresh = bool(
+        force
+        or center["through"] != until.isoformat()
+        or target != base["date"][:7]
+        or "quarterly" not in center
+        or "funding" not in center
+    )
+    run: Row = dict(
+        seed=seed,
+        previous=original,
+        started=start.isoformat(),
+        through=until.isoformat(),
+        target=target,
+        watch=watch,
+        count=count,
+        force=force,
+        phase="PLAN",
+        gaps={},
+    )
+    emit({**run, "stage": "PLAN", "refresh": refresh, "network": network})
+    if not network:
+        return original, base, run
+    try:
+        fresh = _fresh(layout, base, run, emit) if refresh else base
+        # A historical date is a reconstruction only. Never enrich it with live titles.
+        if until == today and (watch or (refresh and count)):
+            run["phase"] = "SHORTLIST"
+            fresh = _enrich(layout, fresh, count if refresh else 0, watch, emit)
+        if fresh is base:
+            for item in diary.history(layout, seed):
+                if (
+                    not item["error"]
+                    and item["bundle"] == original
+                    and item["through"] == run["through"]
+                ):
+                    emit({**item, "stage": "REUSED"})
+                    return original, base, item
+            digest = original
+        else:
+            run["phase"] = "ARCHIVE"
+            _, receipt = build_center(layout, fresh)
+            digest = receipt.stem
+            if restore(layout, digest, replay=True) != fresh:
+                raise ValueError("new archive failed replay")
+        run["phase"] = "CURRENT"
+        entry = diary.publish(layout, run, digest, fresh, error=None)
+    except Exception as exc:
+        # Only a stable stage and class leave the update boundary. Source receipts are retained.
+        entry = diary.publish(layout, run, original, base, error=type(exc).__name__)
+        emit({**entry, "stage": "REFRESH_FAILED", "mode": "ARCHIVED"})
+        return original, base, entry
+    emit({**entry, "stage": "PUBLISHED"})
+    return digest, fresh, entry

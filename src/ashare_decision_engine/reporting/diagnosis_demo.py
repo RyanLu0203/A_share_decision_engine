@@ -35,6 +35,19 @@ ASSETS = (
 )
 
 
+def view_payload(data: Row) -> Row:
+    """The escaped V1.3+ view payload, also needed to verify earlier offline HTML."""
+    from ashare_decision_engine.features.diagnosis_focus import focus
+
+    data = {**data, "focus": focus(data)}
+    if data["sample"]:
+        from ashare_decision_engine.reporting.diagnosis_examples import example_charts, illustrate
+
+        data["focus"]["examples"] = example_charts(data)
+        data = illustrate(data)
+    return data
+
+
 def render(data: Row, *, session: str | None = None) -> bytes:
     root = files("ashare_decision_engine.interfaces") / "diagnosis_assets"
     template, css, *modules = ((root / name).read_text(encoding="utf-8") for name in ASSETS)
@@ -44,23 +57,19 @@ def render(data: Row, *, session: str | None = None) -> bytes:
         template = template.replace("connect-src 'none'", "connect-src 'self'")
         data = {**data, "session": session}
     if "center" in data:
-        from ashare_decision_engine.features.diagnosis_focus import focus
-
-        data = {**data, "focus": focus(data)}
-        if data["sample"]:
-            from ashare_decision_engine.reporting.diagnosis_examples import example_charts
-
-            data["focus"]["examples"] = example_charts(data)
-        for name in ("diagnosis_center.css", "diagnosis_research.css"):
+        data = view_payload(data)
+        for name in ("diagnosis_center.css", "diagnosis_research.css", "diagnosis_agent.css"):
             css += "\n" + (root / name).read_text(encoding="utf-8")
         extras = [
             "diagnosis_focus.js",
             "diagnosis_candles.js",
             "diagnosis_news.js",
+            "diagnosis_observations.js",
+            "diagnosis_agent.js",
             "diagnosis_center.js",
         ]
         if session is not None:
-            extras.append("diagnosis_online.js")
+            extras.extend(["diagnosis_online.js", "diagnosis_research_online.js"])
         modules[-1:-1] = [(root / name).read_text(encoding="utf-8") for name in extras]
     script = "\n".join(modules)
     checksum = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()

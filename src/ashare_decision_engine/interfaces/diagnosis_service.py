@@ -273,4 +273,27 @@ def create_center(
         finally:
             consent_lock.release()
 
+    from ashare_decision_engine.interfaces import diagnosis_agent_api
+
+    def agent_snapshot(symbol: str) -> tuple[Row | None, Row | None]:
+        center = data["center"]
+        latest = stock_cache.latest(symbol)
+        detail = latest["detail"] if latest else center["details"].get(symbol)
+        context = context_cache.latest(symbol)
+        digest = (
+            context["receipt"] if context else center.get("research", {}).get(symbol, {}).get("sha")
+        )
+        return detail, research(layout, data, symbol, digest, detail) if digest else None
+
+    diagnosis_agent_api.register(
+        app,
+        layout,
+        repo,
+        data,
+        bundle,
+        headers=headers,
+        authorize=authorize,
+        snapshot=agent_snapshot,
+        lock=consent_lock,
+    )
     return app

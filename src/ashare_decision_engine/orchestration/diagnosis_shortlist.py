@@ -49,6 +49,11 @@ def shortlist(
                     old = stored.get(symbol, {}).get("sentiment")
                     if old:
                         params["sentiments"].remove(old["sha"])
+                    agent = center.get("agents", {}).get(symbol)
+                    if agent:
+                        params["agents"].remove(agent["sha"])
+                    if symbol in center.get("documents", {}):
+                        params["documents"].remove(center["documents"][symbol]["sha"])
                     yield dict(
                         stage="REVIEW", symbol=symbol, sha=detail["sha"], status=detail["status"]
                     )

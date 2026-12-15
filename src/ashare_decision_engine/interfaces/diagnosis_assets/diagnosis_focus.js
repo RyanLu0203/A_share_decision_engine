@@ -39,6 +39,14 @@ const FocusLists = (() => {
       "依次核对公开数据，不调用 DeepSeek",
     );
   }
+  const effective = (id) => {
+    const r = L.reports[id];
+    if (!L.opinions || r?.state === "VETO" || r?.state === "SPECIAL") return r?.state;
+    const g = L.opinions[id];
+    if (!g || g.baseline !== r?.state || (g.state === "PAPER" && r.state !== "PAPER"))
+      return "UNVERIFIED";
+    return g.state;
+  };
   function selected(state) {
     return Object.keys(L.details)
       .filter((id) => {
@@ -50,7 +58,8 @@ const FocusLists = (() => {
           !Center.errors[id] &&
           d?.symbol === id &&
           d.trade_date === L.market.day &&
-          r?.state === state &&
+          effective(id) === state &&
+          (r?.state === "PAPER" || r?.state === "WAIT") &&
           r.monthlyC &&
           r.dailyC &&
           !r.veto.length &&
@@ -100,11 +109,11 @@ const FocusLists = (() => {
                 WAIT: "等待时机",
                 WATCH: "观察",
                 SPECIAL: "另评",
-              }[r.state];
+              }[effective(id)];
         const reason = monthly
           ? s.sector
           : filter === "WAIT"
-            ? r.waiting[0]
+            ? L.opinions?.[id]?.waiting[0] || r.waiting[0] || "等待复核"
             : `趋势 ${num(r.timing.parts.trend)} · 证据 ${t.known}/${t.total}`;
         const lead = monthly ? num(item.points, 1) : range;
         return `<div class="focusRow" data-stock="${esc(id)}">
@@ -145,7 +154,7 @@ const FocusLists = (() => {
     </section>
     <section class="panel focusBox focusDaily">
       <header><div><h2>${history ? "收盘回看" : "当日观察"} <small>${shortDay(L.market.day)} 收盘</small></h2>
-        <p>按择时分下界排序</p></div>
+        <p>${L.opinions ? "独立复核后，" : ""}按择时分下界排序</p></div>
         ${seg("lensFilter", { PAPER: "模拟候选 " + paper.length, WAIT: "等时机 " + wait.length }, filter, "按诊断状态切换")}</header>
       <div class="focusLabels"><span>股票 / ${filter === "WAIT" ? "等待条件" : "入选依据"}</span><span>择时分</span><span>证据</span></div>
       ${rows("daily", daily, old)}
@@ -167,7 +176,7 @@ const FocusLists = (() => {
     <h3>哪些公司值得本月持续跟踪？</h3>
     <p>${day(D.date)} 收盘的 C 组须在同行估值前档，现金流、应计和负债门槛通过，且名称、交易状态和财报完整。沿用价值模型中估值 ${F.valuation} 份、财务质量 ${F.quality} 份，按 ${F.valuation + F.quality} 份折成百分制。月榜不使用之后的行情。收盘判断另列，风险否决优先。</p>
     <h3>本次收盘有哪些条件已经满足？</h3>
-    <p>当日列表只在上述范围内有同日逐股回执的公司中排序。月末和当日估值均在前档、价值至少 ${L.policy.minValue} 且风险通过，才进入时机检查。模拟候选须择时下界至少 ${L.policy.minTiming}，证据至少 ${L.policy.minimumTimingWeight}/90，趋势、市场、流动性与风险均达标。有明确等待条件的公司另列。核对中、失败、有争议、缺关键数据的股票都不补位。</p>
+    <p>当日列表只在上述范围内有同日逐股回执的公司中排序。月末和当日估值均在前档、价值至少 ${L.policy.minValue} 且风险通过，才进入时机检查。模拟候选须择时下界至少 ${L.policy.minTiming}，证据至少 ${L.policy.minimumTimingWeight}/90，趋势、市场、流动性与风险均达标。如有独立复核，模拟候选还须通过季度财务和数据一致性检查。未通过独立复核的公司不能递补。有明确等待条件的公司另列。核对中、失败、有争议、缺关键数据的股票都不补位。</p>
     <p>按择时下界、价值分从高到低排序，并列时按代码升序。区间保留未取得的权重。已归档的名单仅回顾当时的判断，显示日期以证据为准。</p>
     <p>预先按月榜靠前和价值门槛选择核对范围，不能当作全市场排名。情绪与 K 线标注均不参与原评分。${F.version}</p>
     ${button("lensMethod", "查看双评分及风险规则 " + icon("go", 14), "", "link")}</div>`,
@@ -178,5 +187,5 @@ const FocusLists = (() => {
     } else if (a === "lensPage") page[v.slice(0, -1)] += v.endsWith("+") ? 1 : -1;
     patch(old);
   }
-  return { show, patch, action, selected, batch };
+  return { show, patch, action, selected, batch, effective };
 })();

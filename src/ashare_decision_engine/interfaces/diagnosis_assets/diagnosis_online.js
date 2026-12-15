@@ -80,6 +80,7 @@ const CenterNet = (() => {
       }
       if (!done || buffer.trim()) throw Error();
       const { report, detail, receipt } = job.final;
+      if (L.opinions) AgentNet.reset(id);
       L.reports[id] = report;
       L.details[id] = detail;
       Center.links[id] = { cached: job.cached, receipt };
@@ -240,7 +241,8 @@ const CenterNet = (() => {
     }
   }
   async function load(id, force) {
-    if (Center.active[id] || Stories.pending[id] || Stories.paying[id]) return;
+    if (Center.active[id] || Stories.pending[id] || Stories.paying[id] || AgentPanel.busy[id])
+      return;
     const charts = loadContext(id, force);
     await review(id, force);
     await charts;
@@ -250,6 +252,7 @@ const CenterNet = (() => {
       Stories.get(id)?.detail !== (L.details[id]?.sha || null)
     )
       await loadContext(id, false, true);
+    if (L.opinions && !Stories.errors[id] && !Center.errors[id]) await AgentNet.call(id, "save");
   }
   return { load, confirm };
 })();

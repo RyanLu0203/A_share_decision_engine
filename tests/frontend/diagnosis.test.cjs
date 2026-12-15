@@ -210,6 +210,16 @@ test("dated shortlist requires membership, a final matching review and the lower
   });
   assert.deepEqual([...lists.selected("PAPER")], ["M", "C", "A"]);
   assert.deepEqual([...lists.selected("WAIT")], ["N"]);
+  D.center.opinions = {
+    A: { baseline: "PAPER", state: "WAIT" },
+    M: { baseline: "PAPER", state: "VETO" },
+    C: { baseline: "PAPER", state: "PAPER" },
+    N: { baseline: "WAIT", state: "PAPER" },
+  };
+  assert.deepEqual([...lists.selected("PAPER")], ["C"]);
+  assert.deepEqual([...lists.selected("WAIT")], ["A"]);
+  assert.equal(lists.effective("M"), "VETO");
+  delete D.center.opinions;
   // A lagging report must leave the list as soon as the market day changes.
   D.center.market.day = "2026-01-22";
   assert.deepEqual([...lists.selected("PAPER")], []);

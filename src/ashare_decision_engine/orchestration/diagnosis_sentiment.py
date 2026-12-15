@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,17 +26,21 @@ GROUP = "diagnosis-sentiment"
 
 
 def request_body(news: Row) -> bytes:
+    return structured_request(PROMPT, prompt_input(news), provider.LIMIT)
+
+
+def structured_request(prompt: str, public: Row, limit: int) -> bytes:
     return canonical_json_bytes(
         dict(
             model=provider.MODEL,
             stream=False,
-            max_tokens=provider.LIMIT,
+            max_tokens=limit,
             thinking={"type": "disabled"},
             temperature=0,
             response_format={"type": "json_object"},
             messages=[
-                {"role": "system", "content": PROMPT},
-                {"role": "user", "content": canonical_json_bytes(prompt_input(news)).decode()},
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": canonical_json_bytes(public).decode()},
             ],
         )
     )
@@ -51,9 +56,36 @@ def analyze(
 ) -> Row:
     if allow_paid_call is not True or allow_source_transmission is not True:
         raise ValueError("explicit payment and transmission required")
-    payload = request_body(news)
-    meta = dict(
+    return call_once(
+        layout,
+        news,
+        repo=repo,
+        allow_paid_call=allow_paid_call,
+        allow_source_transmission=allow_source_transmission,
+        group=GROUP,
         version=VERSION,
+        payload=request_body(news),
+        validate=lambda content: classify(news, content),
+    )
+
+
+def call_once(
+    layout: LakeLayout,
+    news: Row,
+    *,
+    repo: Path | None,
+    allow_paid_call: bool,
+    allow_source_transmission: bool,
+    group: str,
+    version: str,
+    payload: bytes,
+    validate: Callable[[str], Row],
+    claim: Callable[[], bool] | None = None,
+) -> Row:
+    if allow_paid_call is not True or allow_source_transmission is not True:
+        raise ValueError("explicit payment and transmission required")
+    meta = dict(
+        version=version,
         symbol=news["symbol"],
         fingerprint=news["fingerprint"],
         endpoint=provider.ENDPOINT,
@@ -65,12 +97,15 @@ def analyze(
     stage = "CREDENTIAL"
     try:
         secret = provider.credential(repo)
+        stage = "PENDING"
+        if claim and not claim():
+            raise ValueError("a prior submission already owns this request")
         stage = "TRANSPORT"
         response = provider.complete(
             payload, api_key=secret, allow_paid_call=True, allow_source_transmission=True
         )
         stage = "VALIDATION"
-        result = classify(news, response["content"])
+        result = validate(response["content"])
     except (TypeError, ValueError, RuntimeError, OSError, RecursionError) as exc:
         failure = (
             str(exc)
@@ -79,7 +114,9 @@ def analyze(
             else stage
         )
         obj = dict(**meta, completed=datetime.now(UTC).isoformat(), error=failure)
-        return {**obj, "sha": save_receipt(layout.reports, GROUP, obj).stem}
+        if stage == "VALIDATION":
+            obj.update(model=response["model"], usage=response["usage"])
+        return {**obj, "sha": save_receipt(layout.reports, group, obj).stem}
     obj = dict(
         **meta,
         completed=datetime.now(UTC).isoformat(),
@@ -88,7 +125,7 @@ def analyze(
         result=result,
         error=None,
     )
-    return {**obj, "sha": save_receipt(layout.reports, GROUP, obj).stem}
+    return {**obj, "sha": save_receipt(layout.reports, group, obj).stem}
 
 
 def replay_sentiment(layout: LakeLayout, news: Row, sha: str) -> Row:

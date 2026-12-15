@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from ashare_decision_engine.features.diagnosis_signals import compute
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS, RULES, evaluate
 from ashare_decision_engine.features.valuation import Observation
+from ashare_decision_engine.orchestration import (
+    diagnosis_documents,
+    diagnosis_filings,
+    diagnosis_funding,
+)
 from ashare_decision_engine.orchestration.diagnosis_detail import EXTRA, load_detail
 from ashare_decision_engine.orchestration.diagnosis_market import PANELS, Panel, load_panel
-from ashare_decision_engine.reporting.diagnosis_demo import assemble, render
+from ashare_decision_engine.reporting.diagnosis_demo import assemble, render, view_payload
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
     publish,
@@ -21,6 +26,7 @@ from ashare_decision_engine.reporting.diagnosis_evidence import (
     verified,
 )
 from ashare_decision_engine.reporting.diagnosis_examples import examples
+from ashare_decision_engine.reporting.diagnosis_opinions import attach_agents
 from ashare_decision_engine.reporting.diagnosis_research import attach, references
 from ashare_decision_engine.storage._decision_snapshot_io import (
     canonical_json_bytes,
@@ -81,9 +87,13 @@ def compose(
     reviews: list[str] | None = None,
     contexts: list[str] | None = None,
     sentiments: list[str] | None = None,
+    quarterly: str | None = None,
+    funding: str | None = None,
+    agents: list[str] | None = None,
+    documents: list[str] | None = None,
 ) -> Row:
     """Pin all clocks separately. Day describes observed prices, never historic availability."""
-    if (sample and (panel or reviews)) or (not sample and not panel):
+    if (sample and (panel or reviews or quarterly or funding)) or (not sample and not panel):
         raise ValueError("choose sample or a pinned real market panel")
     base = assemble(layout, sample=sample, quality=quality, tape=tape, flow=flow, caps=caps)
     details: dict[str, Row] = {}
@@ -100,7 +110,31 @@ def compose(
     else:
         raise ValueError("market panel required")
     data = _assemble_center(layout, base, observed, details)
-    return attach(layout, data, contexts or [], sentiments or [])
+    if quarterly is not None:
+        _add_quarterly(layout, data, quarterly)
+    if funding is not None:
+        _add_funding(layout, data, funding)
+    attach(layout, data, contexts or [], sentiments or [])
+    diagnosis_documents.attach(layout.reports, data, documents or [])
+    return attach_agents(layout, data, agents or [])
+
+
+def _add_funding(layout: LakeLayout, data: Row, sha: str) -> None:
+    c = data["center"]
+    evidence = diagnosis_funding.load(
+        layout.reports, sha, c["market"]["days"], c["rows"], c["details"]
+    )
+    c["funding"] = evidence
+    c["observed"] = max(c["observed"], evidence["observed"], key=datetime.fromisoformat)
+
+
+def _add_quarterly(layout: LakeLayout, data: Row, sha: str) -> None:
+    c = data["center"]
+    evidence = diagnosis_filings.load(
+        layout.reports, sha, date.fromisoformat(c["market"]["day"]), c["rows"]
+    )
+    c["quarterly"] = evidence
+    c["observed"] = max(c["observed"], evidence["observed"], key=datetime.fromisoformat)
 
 
 def _assemble_center(
@@ -136,9 +170,20 @@ def refresh(layout: LakeLayout, data: Row, panel: str) -> Row:
         raise ValueError("calendar moved backwards")
     details = old["details"] if observed.days == old["market"]["days"] else {}
     refreshed = _assemble_center(layout, dict(data), observed, details)
+    if old["market"]["day"] == observed.day and "quarterly" in old:
+        _add_quarterly(layout, refreshed, old["quarterly"]["sha"])
+    if observed.days == old["market"]["days"] and "funding" in old:
+        _add_funding(layout, refreshed, old["funding"]["sha"])
     if old["panel"] == observed.digest and "research" in old:
         refreshed["center"]["research"] = old["research"]
-    return refreshed
+        if old.get("documents"):
+            refreshed["center"]["documents"] = old["documents"]
+    agents = (
+        [m["sha"] for m in old.get("agents", {}).values()]
+        if old["panel"] == observed.digest
+        else []
+    )
+    return attach_agents(layout, refreshed, agents)
 
 
 def inputs(data: Row) -> Row:
@@ -154,6 +199,14 @@ def inputs(data: Row) -> Row:
         panel=c["panel"],
         reviews=sorted(d["sha"] for d in c["details"].values()),
         **references(c),
+        **(
+            {"documents": sorted(a["sha"] for a in c["documents"].values())}
+            if c.get("documents")
+            else {}
+        ),
+        **({"funding": c["funding"]["sha"]} if "funding" in c else {}),
+        **({"agents": sorted(a["sha"] for a in c["agents"].values())} if c.get("agents") else {}),
+        **({"quarterly": c["quarterly"]["sha"]} if "quarterly" in c else {}),
     )
 
 
@@ -178,6 +231,39 @@ def summary(data: Row) -> Row:
         observed=c["observed"],
         policy=RULES,
         stockCount=len(tickers),
+        **(
+            {
+                "funding": {
+                    k: c["funding"][k]
+                    for k in ("sha", "days", "complete", "counts", "missing", "sources", "observed")
+                }
+            }
+            if "funding" in c
+            else {}
+        ),
+        **(
+            {"opinionCounts": dict(Counter(r["state"] for r in c["opinions"].values()))}
+            if "opinions" in c
+            else {}
+        ),
+        **(
+            {
+                "quarterly": {
+                    k: c["quarterly"][k]
+                    for k in (
+                        "sha",
+                        "targets",
+                        "complete",
+                        "byPeriod",
+                        "missing",
+                        "sources",
+                        "observed",
+                    )
+                }
+            }
+            if "quarterly" in c
+            else {}
+        ),
         complete=m["complete"],
         ready=len(c["details"]),
         stateCounts=dict(Counter(row["state"] for row in c["reports"].values())),
@@ -210,19 +296,28 @@ def build_center(layout: LakeLayout, data: Row) -> tuple[Path, Path]:
 def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
     if sha256_bytes(render(data)) == expected:
         return True
-    # V1.2 used the same model but a different presentation. Verify its exact static
-    # template and the recomputed escaped payload, without trusting arbitrary HTML.
-    if data["center"].get("research"):
+    # Earlier views must contain the exact recomputed payload inside a known template.
+    if "opinions" in data["center"] or "funding" in data["center"]:
         return False
     prior = verified(layout.reports / GROUP / f"{expected}.html", expected)
-    safe = (
-        canonical_json_bytes(data)
-        .replace(b"<", b"\\u003c")
-        .replace(b">", b"\\u003e")
-        .replace(b"&", b"\\u0026")
-    )
-    return prior.count(safe) == 1 and sha256_bytes(prior.replace(safe, b"{{DATA}}")) == (
-        "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"
+
+    def matches(payload: Row, fingerprint: str) -> bool:
+        safe = (
+            canonical_json_bytes(payload)
+            .replace(b"<", b"\\u003c")
+            .replace(b">", b"\\u003e")
+            .replace(b"&", b"\\u0026")
+        )
+        return (
+            prior.count(safe) == 1 and sha256_bytes(prior.replace(safe, b"{{DATA}}")) == fingerprint
+        )
+
+    if matches(
+        view_payload(data), "ca33949857a2060e426d17bd509fb92e2af80e629d17ee7b7a5c3d9892a99568"
+    ):
+        return True
+    return not data["center"].get("research") and matches(
+        data, "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"
     )
 
 

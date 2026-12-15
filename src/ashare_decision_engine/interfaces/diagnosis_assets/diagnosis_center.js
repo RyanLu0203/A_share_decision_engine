@@ -1,4 +1,4 @@
-/* The V1.3 search and diagnosis routes. All modeled results are calculated in Python. */
+/* Stock search and diagnosis routes. All modeled results are calculated in Python. */
 const Center = (() => {
   const L = D.center,
     market = L.market,
@@ -27,7 +27,7 @@ const Center = (() => {
   const view = { tab: "overview", chart: "day", scope: "examples" };
   let displayCount = 6;
   const stored = () => Object.keys(L.details);
-  const statusTag = (r) => tag(...states[r.state]);
+  const statusTag = (id) => tag(...states[FocusLists.effective(id)]);
   const score = (r) =>
     exists(r.score) ? num(r.score, 1) : exists(r.low) ? num(r.low, 1) + "–" + num(r.high, 1) : "—";
   const offline = !D.session;
@@ -81,7 +81,7 @@ const Center = (() => {
     const i = recent.indexOf(id);
     if (i >= 0) recent.splice(i, 1);
     recent.unshift(id);
-    if (!offline && !stale()) CenterNet.load(id, false);
+    if (!offline && !stale() && !L.agents?.[id] && !L.checklists?.[id]) CenterNet.load(id, false);
   }
   function patch(id) {
     if (S.page === "find") {
@@ -90,7 +90,7 @@ const Center = (() => {
       if (tr) {
         tr.cells[3].textContent = score(R[id].value);
         tr.cells[4].textContent = score(R[id].timing);
-        tr.cells[5].innerHTML = errors[id] ? tag("核对失败", "warn") : statusTag(R[id]);
+        tr.cells[5].innerHTML = errors[id] ? tag("核对失败", "warn") : statusTag(id);
       }
       return;
     }
@@ -104,7 +104,7 @@ const Center = (() => {
   function scopeExamples(ready) {
     const examples = [];
     for (const k of ["PAPER", "WAIT", "VETO", "SPECIAL", "UNVERIFIED", "WATCH"]) {
-      const found = ready.find((id) => R[id].state === k);
+      const found = ready.find((id) => FocusLists.effective(id) === k);
       if (found) examples.push(found);
     }
     return Array.from(new Set([...examples, ...ready]));
@@ -124,9 +124,11 @@ const Center = (() => {
       : offline
         ? `${num(m.total)} 只基础报告 · ${known.length} 只附逐股核对记录`
         : "选定股票后并发核对公开行情、估值、两融、资金与公告。";
-    const pres = known.length
-      ? scopeExamples(known).slice(0, 4)
-      : U.auto.slice(0, 4).map((r) => r.id);
+    const examples = known.length ? scopeExamples(known) : U.auto.map((r) => r.id);
+    const cases = [...Object.keys(L.agents || {}), ...Object.keys(L.checklists || {})].filter(
+      (id) => AgentPanel.evidence(id),
+    );
+    const pres = [...new Set([...cases.slice(0, 1), ...examples])].slice(0, 4);
     const rows = t
       .slice(0, displayCount)
       .map((id) => {
@@ -134,7 +136,7 @@ const Center = (() => {
           o = daily[id],
           r = R[id];
         return `<tr data-stock="${esc(id)}"><td>${stockLink(s)}</td><td>${num(o.close, 2)}<small>${signed(o.daily)}</small></td><td>${spark(o.tech?.index || [])}</td>
-            <td>${score(r.value)}</td><td>${score(r.timing)}</td><td>${active[id] ? tag("核对中", "warn") : errors[id] ? tag("核对失败", "warn") : statusTag(r)}</td><td>${star(s)}</td></tr>`;
+            <td>${score(r.value)}</td><td>${score(r.timing)}</td><td>${active[id] ? tag("核对中", "warn") : errors[id] ? tag("核对失败", "warn") : statusTag(id)}</td><td>${star(s)}</td></tr>`;
       })
       .join("");
     const tile = (name, val, note) =>
@@ -144,7 +146,7 @@ const Center = (() => {
       <h1>这只股票，值得入场吗？</h1>
       <p>${sub}</p>
       <div id="lensInput"></div>
-      <div class="lensExamples"><span>试一试</span>${pres.map((id) => button("stock", esc(U.byId.get(id).name || id), id, "lensChip")).join("")}</div></div>
+      <div class="lensExamples"><span>试一试</span>${pres.map((id) => button("stock", esc(U.byId.get(id).name || id) + (cases.includes(id) ? " · 研究五问" : ""), id, "lensChip")).join("")}</div></div>
       <div class="lensTape"><div><span>主板样本等权走势</span><small>基期 100</small></div>
       <strong>${num(plot.at(-1), 2)}</strong> ${signed(medianReturn(), 2)}
       ${sparkHero(plot)}<div><small>${shortDay(m.days[0])}</small><small>${num(m.complete)} 只完整样本</small><small>${shortDay(m.day)}</small></div></div></section>
@@ -232,12 +234,23 @@ const Center = (() => {
     const block = progress || failure;
     const disputed =
       d?.conflicts?.close_cny || r.gaps.some((x) => x.includes("收盘价与市场样本不符"));
-    const canPaper = r.state === "PAPER" && !block && !old && s.paper;
+    const canPaper =
+      r.state === "PAPER" &&
+      !block &&
+      !old &&
+      s.paper &&
+      (!L.opinions || L.opinions[s.id]?.state === "PAPER");
+    const gate = L.opinions?.[s.id];
+    const finalState = FocusLists.effective(s.id);
+    const held = L.opinions && !gate && finalState === "UNVERIFIED";
+    const override = gate && gate.state !== r.state && r.state !== "SPECIAL";
     const badge = block
       ? tag(mode, "warn")
       : old
-        ? tag("归档 · " + states[r.state][0], "warn")
-        : statusTag(r);
+        ? tag("归档 · " + states[finalState][0], "warn")
+        : override
+          ? tag(gate.label, "warn")
+          : statusTag(s.id);
     const first = block
       ? failure || "正在核对逐股证据。预览值不参与评分，完成后再显示最终判断。"
       : r.state === "SPECIAL"
@@ -248,11 +261,11 @@ const Center = (() => {
           "月末 C 条件与诊断日重算均通过，择时下界已达标。请复核未覆盖的风险。";
     const sbar = (label, p, note) => `<div><small>${label} · 满分 100</small><b>${score(p)}</b>
         <div class="lensMeter"><i style="width:${p.low || 0}%"></i><i style="width:${(p.high || 0) - (p.low || 0)}%"></i></div><p>${note}</p></div>`;
-    const risk = r.veto.length
+    const risk = (gate || r).veto.length
       ? "触发否决"
       : r.state === "SPECIAL"
         ? "行业另评"
-        : r.gaps.length
+        : held || (gate || r).gaps.length
           ? "证据待补"
           : "未触发否决";
     const missing = Object.entries({ ...r.value.parts, ...r.timing.parts })
@@ -260,31 +273,33 @@ const Center = (() => {
       .map(([k]) => names[k]);
     const days = market.days;
     return `<div class="lensHead">
-      <div>${go("find", icon("left", 15) + " 返回搜索", "link muted")}<div class="stocktitle"><h1>${esc(s.name || s.id)}</h1><span>${esc(s.id)}</span>${badge}</div><p>${esc(s.sector)}　·　${day(market.day)} 收盘　·　${esc(D.period.slice(0, 4))} 财年</p></div>
+      <div>${go("find", icon("left", 15) + " 返回搜索", "link muted")}<div class="stocktitle"><h1>${esc(s.name || s.id)}</h1><span>${esc(s.id)}</span>${badge}</div><p>${esc(s.sector)}　·　${day(market.day)} 收盘　·　${esc(D.period.slice(0, 4))} 财年${L.quarterly?.rows[s.id] ? "　·　最新财报 " + day(L.quarterly.rows[s.id].period) : ""}</p></div>
       <div class="actions">${star(s)}${button("lensSource", icon("layers", 16) + " 查来源")}${button("lensDownload", icon("download", 16) + " 报告", "", "btn", block ? "核对完成后可导出" : "导出当前诊断 JSON", block ? "disabled" : "")}
       ${offline ? button("print", icon("print", 16) + " 打印", "", "btn primary") : button("lensRefresh", icon("reset", 16) + " 重新核对", "", "btn primary", "", progress || old ? "disabled" : "")}</div>
     </div>
     <section class="panel lensSummary">
       <div class="lensJudge">
-       <div><small>${tag(mode, progress || failure ? "warn" : "blue")}　${saved ? "逐股核对 " + esc(clock(d.decision_time)) : "当前股票未附逐股回执"}</small>
-       <h2>${block ? mode : (old ? "当时判断 · " : "") + titles[r.state]}</h2><p>${esc(first)}</p></div>
+       <div><small>${tag(mode, progress || failure ? "warn" : "blue")}　${saved ? "最新证据 " + esc(clock(AgentPanel.asOf(s.id))) : "当前股票未附逐股回执"}</small>
+       <h2>${block ? mode : (old ? "当时判断 · " : "") + (override ? gate.label : titles[finalState])}</h2><p>${esc(!block && held ? "独立复核尚未完成，暂不列为模拟候选。" : !block && override ? (gate.veto[0] || gate.gaps[0] || gate.waiting[0]) + "。原始量化结论为" + titles[r.state] : first)}</p></div>
        <div class="lensPrice"><small>${disputed ? "收盘价存在分歧" : "收盘价 · 人民币"}</small><b>${disputed ? "待核" : money(o.close)}</b>${disputed ? "" : signed(o.daily)}</div>
       </div>
       <div class="lensScores">
         ${sbar("投资价值", r.value, r.value.score === null ? "资料不足，保留可计算范围" : r.value.score >= L.policy.minValue ? "达到研究门槛 70 分" : "低于研究门槛 70 分")}
         ${sbar("入场时机", r.timing, r.timing.known + " / 90 权重可核 · 下界需达 65 分")}
         <div><small>风险检查</small><b class="lensRisk ${r.veto.length ? "bad" : ""}">${block ? "等待核对" : risk}</b>
-        <p>${r.veto.length} 项否决 · ${r.gaps.length} 项核对限制 · ${r.waiting.length} 项等待</p>${missing.length ? `<p class="lensShort">评分缺项　${esc(missing.join("、"))}</p>` : ""}</div>
+        <p>${(gate || r).veto.length} 项否决 · ${(gate || r).gaps.length} 项核对限制 · ${(gate || r).waiting.length} 项等待</p>${missing.length ? `<p class="lensShort">评分缺项　${esc(missing.join("、"))}</p>` : ""}</div>
       </div>
+       ${!block && L.opinions ? AgentPanel.strip(s.id) : ""}
       ${progress ? `<div class="lensProgress" role="status" id="netProgress">${progressText(progress)}</div>` : ""}
-      ${old ? tip("该诊断已归档，请重启联网版核对最近交易日。", "warn") : ""}
+      ${old ? tip(D.diary ? "该诊断已归档，刷新本页可检查最新收盘数据。" : "该诊断已归档，请重启联网版核对最近交易日。", "warn") : ""}
+      ${D.diary?.[0]?.error ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
       ${failure ? tip("下方仅保留上次存档，新的判断已暂停。", "warn") : ""}
       ${!saved && !block && offline && !D.sample ? tip("离线包未包含该股的逐股证据。用本机联网版搜索同一代码，可核对行情、订单资金、融资与公告。", "warn") : ""}
     </section>
-    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", scores: "评分拆解", events: "资金与公告", news: "新闻情绪" }, view.tab)}
+    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", ...(L.opinions ? { agent: "研究判断" } : {}), ...(L.quarterly ? { filing: "季度财报" } : {}), scores: "评分拆解", events: "资金与公告", news: "新闻情绪" }, view.tab)}
       <div class="actions">${button("lensMonthly", "月末财报 " + icon("right", 14), "", "link")}${canPaper ? button("lensTrial", "查看月末试算", "", "btn secondary") : ""}</div>
     </div>
-    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : view.tab === "news" ? Stories.show(s) : events()}
+    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : view.tab === "news" ? Stories.show(s) : view.tab === "agent" ? AgentPanel.show(s.id) : view.tab === "filing" ? Disclosures.filing(s) : Disclosures.finance(s.id) + events()}
     <section class="lensMeta"><span>${L.policy.version}　·　${day(D.date)} 股票池　·　${days.length} 个交易日　·　研究观察</span><div class="actions">${button("lensMethod", "规则与局限", "", "link")}${button("print", "打印当前页", "", "link")}</div></section>`;
   }
   function progressText(p) {
@@ -519,7 +534,11 @@ const Center = (() => {
       ],
       [
         "资金与情绪",
-        "8 份来自近五日上涨日成交额占比，平盘成交额计半。6 份来自截至前一交易日的三日融资余额变化，正负 5% 对应 100 与 0 分。6 份来自五日大单类净额与成交额之比，正负 10% 对应 100 与 0 分，区间内线性插值。公告风险词仅提示人工核验，未调用大模型。",
+        "8 份来自近五日上涨日成交额占比，平盘成交额计半。6 份来自截至前一交易日的三日融资余额变化，正负 5% 对应 100 与 0 分。6 份来自五日大单类净额与成交额之比，正负 10% 对应 100 与 0 分，区间内线性插值。公告风险词仅提示人工核验。事件分析需另行授权，结果独立记录。",
+      ],
+      [
+        "独立复核与新闻证据",
+        "原始量化结果保留作为对照。独立复核可因净资产、盈利、现金流或数据冲突收紧结论。新闻情绪权重为零。公告原文在本机解析，金额不符时需进一步核对。没有预期基准或订单贡献时不判定超预期。",
       ],
       [
         "哪些情况不进入模拟",
@@ -535,7 +554,7 @@ const Center = (() => {
       ],
     ];
     modal(
-      "诊断方法 · V1.3",
+      "诊断方法 · V1.5",
       `<div class="lensDocs">${sections.map(([k, t]) => `<h3>${k}</h3><p>${t}</p>`).join("")}<code>${esc(L.policy.version)}</code></div>`,
     );
   }
@@ -567,7 +586,7 @@ const Center = (() => {
         .map(
           (
             a,
-          ) => `<article><b>${esc(provider(a.provider))}　${esc(a.day || market.day)}</b> ${tag(a.error || "取得", a.error ? "warn" : "good")}
+          ) => `<article><b>${esc(provider(a.provider))}　${esc(a.day || market.day)}</b> ${tag(a.error || (a.fallback ? "复用同日定盘数据" : "取得"), a.error || a.fallback ? "warn" : "good")}${a.fallback ? `<p>本次获取 ${esc(clock(a.fallback.observed))} · ${esc(a.fallback.error)}</p><code>${esc(a.fallback.sha)}</code>` : ""}
       <p>${esc(a.endpoint)}<br>${esc(clock(a.started || a.started_at))} → ${esc(clock(a.observed || a.observed_at))} 上海时间</p>${a.sha ? `<code>${esc(a.sha)}</code>` : ""}</article>`,
         )
         .join("");
@@ -612,6 +631,7 @@ const Center = (() => {
             : ""
       }
       ${s ? Stories.audit(s.id) : ""}
+      ${Disclosures.audit(s?.id)}
       <h3>市场与外部环境</h3><code>${esc(L.panel)}</code>
       ${market.issues.length ? list(market.issues, "flag") : ""}
       <details><summary>交易日、日行情与利率 · ${L.sources.length} 项</summary>${sourceList(L.sources)}</details>
@@ -629,16 +649,16 @@ const Center = (() => {
       day: market.day,
       month: D.date,
       annualPeriod: D.period,
-      status: titles[r.state],
-      time:
-        d && Date.parse(d.decision_time) > Date.parse(L.observed) ? d.decision_time : L.observed,
+      status: titles[FocusLists.effective(s.id)],
+      originalStatus: titles[r.state],
+      time: AgentPanel.asOf(s.id),
       marketObserved: L.observed,
       through: L.through,
       archived: stale(),
       latestAttempt: d ? "STORED" : "BASE_ONLY",
-      risk: r.veto,
-      missing: r.gaps,
-      waitFor: r.waiting,
+      risk: (L.opinions?.[s.id] || r).veto,
+      missing: (L.opinions?.[s.id] || r).gaps,
+      waitFor: (L.opinions?.[s.id] || r).waiting,
       analysis: r,
       policy: L.policy,
       stock: o,
@@ -650,6 +670,7 @@ const Center = (() => {
       sources: [...L.sources, ...D.sources],
       detail: d || null,
       research: Stories.get(s.id) || null,
+      ...Disclosures.exportData(s.id),
       contextStatus: Stories.pending[s.id]
         ? "PENDING"
         : Stories.errors[s.id]
@@ -657,7 +678,7 @@ const Center = (() => {
           : Stories.get(s.id)
             ? "PINNED"
             : "NOT_LOADED",
-      viewVersion: "1.3",
+      viewVersion: "1.5",
       receipt: links[s.id]?.receipt || null,
       sample: D.sample,
       actionable: false,
@@ -681,6 +702,24 @@ const Center = (() => {
     if (a === "lensLevels") return Candles.method(U.byId.get(S.id), view.chart);
     if (a === "lensZoom") Candles.zoom(view.chart, v);
     if (a === "lensNews") view.tab = "news";
+    if (a === "lensJump") {
+      view.tab = v;
+      render();
+      $(".lensNav")?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (a === "lensAgentCancel") return $("#detail").close();
+    if (!offline && a.startsWith("lensAgent")) {
+      const route = {
+        lensAgentPreview: "preview",
+        lensAgentPaid: "paid",
+        lensAgentHistory: "history",
+        lensAgentSave: "save",
+        lensAgentDocuments: "documents",
+      }[a];
+      if (route && (route !== "paid" || v === S.id)) return AgentNet.call(S.id, route);
+      return;
+    }
     if (a === "lensAnalyze") return Stories.consent(S.id);
     if (a === "lensConsent" && !offline && !stale()) return CenterNet.confirm(v);
     if (a === "lensInput") {
@@ -707,7 +746,14 @@ const Center = (() => {
       return render(true);
     }
     if (a === "lensTrial") {
-      if (active[S.id] || errors[S.id] || stale() || R[S.id].state !== "PAPER") return;
+      if (
+        active[S.id] ||
+        errors[S.id] ||
+        stale() ||
+        R[S.id].state !== "PAPER" ||
+        (L.opinions && L.opinions[S.id]?.state !== "PAPER")
+      )
+        return;
       S.monthly = true;
       render(true);
       return showToast("月末试算采用 " + D.date + " 收盘价");

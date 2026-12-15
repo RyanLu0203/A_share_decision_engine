@@ -28,7 +28,10 @@ async function exercise(browser, file) {
   const fits = async () => {
     const [w, v] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     assert(w <= v, "viewport overflow " + w + " / " + v);
-    assert.doesNotMatch(await find("#content").innerText(), /NaN|undefined|Infinity|\[object Object\]/);
+    assert.doesNotMatch(
+      await find("#content").innerText(),
+      /NaN|undefined|Infinity|\[object Object\]/,
+    );
   };
   const search = async (q) => {
     await page.keyboard.press("Control+k");
@@ -87,6 +90,19 @@ async function exercise(browser, file) {
       await fits();
     }
   }
+  if (await find('[data-action="lensTab"][data-v="agent"]').count()) {
+    await click("lensTab", "agent");
+    assert.equal(await find(".agentQA article").count(), 5);
+    assert.equal(await find('[data-action="lensAgentPaid"]').count(), 0);
+    if (sample) {
+      assert.match(await find(".agentEvents").innerText(), /虚构/);
+      assert.doesNotMatch(await find(".agentEvents").innerText(), /confirm|计费一次/);
+    }
+    await fits();
+    await click("lensTab", "filing");
+    assert.match(await find("#content").innerText(), /财报/);
+    await fits();
+  }
   await click("lensTab", "news");
   assert.equal(await find('[data-action="lensAnalyze"]').count(), 0);
   await fits();
@@ -119,6 +135,10 @@ async function exercise(browser, file) {
   assert.equal(out.analysis.policy_use_authorized, false);
   assert.equal(out.policy.newsWeight, 0);
   if (ready) assert.equal(out.detail.symbol, symbol);
+  if (out.opinion) {
+    assert.equal(out.opinion.answers.length, 5);
+    assert.equal(out.opinion.newsWeight, 0);
+  }
   await click("lensMonthly");
   await find(".lensMonthly").waitFor();
   await click("lensToday");
@@ -137,7 +157,9 @@ async function exercise(browser, file) {
     await find(".lensHero").waitFor();
     await fits();
     await search(symbol);
-    for (const tab of ["overview", "scores", "events", "news"]) {
+    for (const tab of await page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-action="lensTab"]'), (el) => el.dataset.v),
+    )) {
       await click("lensTab", tab);
       await fits();
     }

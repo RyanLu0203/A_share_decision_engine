@@ -13,7 +13,7 @@ const Stories = (() => {
     eastmoney_news: "东方财富 · 个股新闻",
   };
   const get = (id) => D.center.research?.[id];
-  const state = (id) => get(id)?.sentiment;
+  const state = (id) => AgentPanel.labels(id) || get(id)?.sentiment;
   const href = (link) =>
     /^https:\/\/(?:[a-z]+\.eastmoney\.com|finance\.sina\.com\.cn|static\.cninfo\.com\.cn)\//.test(
       link,
@@ -44,8 +44,8 @@ const Stories = (() => {
   function mini(id) {
     const r = get(id);
     if (!r) return pending[id] ? "核对中" : "未附新闻";
-    return r.sentiment?.result
-      ? r.sentiment.result.events + " 件事件"
+    return state(id)?.result
+      ? state(id).result.events + " 件事件"
       : r.news.items.length + " 条标题";
   }
   function show(s) {
@@ -60,7 +60,9 @@ const Stories = (() => {
     const tagValue = paying[id]
       ? "分析中"
       : result
-        ? "DeepSeek · 已核对引文"
+        ? D.sample
+          ? "虚构案例 · 本机演示"
+          : "DeepSeek · 已核对引文"
         : !news?.items.length
           ? "暂无可用标题"
           : "未做语义分析";
@@ -87,18 +89,25 @@ const Stories = (() => {
       ? `<div class="newsCounts">${["正向", "中性", "负向", "不确定"].map((k) => `<div><small>${k}</small><b>${result.counts[k]}</b></div>`).join("")}</div>`
       : "";
     const trigger =
-      live && news.items.length && !result
+      D.center.opinions && news.items.length
         ? button(
-            "lensAnalyze",
-            paying[id] ? "分析中…" : "用 DeepSeek 分析",
-            "",
+            "lensJump",
+            D.center.agents?.[id] ? "查看事件影响" : "研究事件影响",
+            "agent",
             "btn secondary",
-            "",
-            stopped || paying[id] ? "disabled" : "",
           )
-        : "";
+        : live && news.items.length && !result
+          ? button(
+              "lensAnalyze",
+              paying[id] ? "分析中…" : "用 DeepSeek 分析",
+              "",
+              "btn secondary",
+              "",
+              stopped || paying[id] ? "disabled" : "",
+            )
+          : "";
     const explanation = result
-      ? `${news.items.length} 条标题合并为 ${result.events} 组事件。同一事件出现不同方向，合并为不确定。${esc(reply.model)}，核对于 ${clock(reply.completed)}。`
+      ? `${news.items.length} 条标题合并为 ${result.events} 组事件。同一事件出现不同方向，合并为不确定。${esc(reply.model)}，${D.sample ? "仅用于演示" : "核对于 " + clock(reply.completed)}。`
       : !news.items.length
         ? "本次没有符合公司和时间条件的标题。缺失保留为空。"
         : live
@@ -145,6 +154,7 @@ const Stories = (() => {
   function audit(id) {
     const r = get(id);
     if (!r) return "";
+    if (D.sample) return "<p>示例公司的标题、事件、行情和季度数据均为虚构，未调用外部接口。</p>";
     const model = r.sentiment;
     return `<h3>K 线与新闻 · ${esc(r.symbol)}</h3>
       <p>观察至 ${clock(r.observed)}，行情截至 ${day(r.day)}，价格未复权。同时取得的日线按整根比较，月线与年线按可用的更细周期交叉核对，冲突记录隔离。最早返回的来源只用于预览。</p><code>${esc(r.sha)}</code>

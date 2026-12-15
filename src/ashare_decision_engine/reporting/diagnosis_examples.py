@@ -150,3 +150,130 @@ def example_charts(data: Row) -> dict[str, Row]:
             for k, bars in periods.items()
         }
     return output
+
+
+def _example_filings(data: Row) -> Row:
+    """Derive explicitly synthetic quarters from the sample's own fictional annual amounts."""
+    from ashare_decision_engine.features.quarterly import Book, snapshot
+
+    book: Book = {}
+    for s in data["stocks"]:
+        code = s["id"]
+        if not code.startswith("DEMO"):
+            raise ValueError("sample issuer required")
+        prior = s["annual"][-1]
+        for end, notice, ratios in (
+            ("2024-03-31", "2024-04-20", (25, 25, 25)),
+            ("2024-12-31", "2025-03-25", (100, 100, 100)),
+            ("2025-03-31", "2025-04-20", (28, 23, 20)),
+        ):
+            values = {
+                k: str(int(prior[k] * r / 100))
+                for k, r in zip(("revenue", "net_profit", "cfo"), ratios, strict=True)
+            }
+            common: dict[str, str | None] = {
+                "issuer": code,
+                "type": "通用",
+                "period": end,
+                "notice": notice,
+                "update": notice,
+            }
+            book.setdefault(("income", end), {})[code] = {
+                **common,
+                "revenue": values["revenue"],
+                "profit": values["net_profit"],
+            }
+            book.setdefault(("cash", end), {})[code] = {**common, "cfo": values["cfo"]}
+            if end == "2025-03-31":
+                book.setdefault(("balance", end), {})[code] = dict(
+                    **common,
+                    assets=str(int(prior["assets"])),
+                    equity=str(int(prior["equity"])),
+                    total_equity=str(int(prior["equity"])),
+                    liabilities=str(int(prior["assets"] - prior["equity"])),
+                )
+    return dict(
+        **snapshot(date.fromisoformat(data["date"]), book, data["center"]["rows"]),
+        observed=data["asOf"],
+        sha="fictional",
+        sources=[],
+    )
+
+
+def illustrate(data: Row) -> Row:
+    """A local teaching example, never an audited provider, model or paid event receipt."""
+    from ashare_decision_engine.features import agent_diagnosis, event_research
+
+    if data["sample"] is not True or "session" in data:
+        raise ValueError("offline sample required")
+    c = {**data["center"], "quarterly": _example_filings(data)}
+    view = {**data, "center": c}
+    stock = data["stocks"][0]
+    code = stock["id"]
+    items = []
+    labels = []
+    for i, (title, quote, root) in enumerate(
+        (
+            ("持续向多家客户供货", "持续向多家客户供货", 1),
+            ("回应投资者称相关产品持续供货", "相关产品持续供货", 1),
+            ("披露为子公司提供担保的进展", "为子公司提供担保", 3),
+        ),
+        1,
+    ):
+        items.append(
+            dict(
+                id=i,
+                kind="news",
+                source="fictional",
+                media="虚构案例",
+                title=stock["name"] + title,
+                time=f"2025-06-{30 - i}T10:00:00+08:00",
+                url="",
+                precision="time",
+                also=[],
+            )
+        )
+        labels.append(
+            dict(
+                id=i,
+                event=root,
+                topic="经营" if root == 1 else "融资",
+                label="正向" if root == 1 else "中性",
+                quote=quote,
+            )
+        )
+    news = dict(
+        symbol=code,
+        name=stock["name"],
+        items=items,
+        eligible=3,
+        fingerprint="fictional",
+        later=0,
+        undated=0,
+        duplicates=0,
+    )
+    tone = dict(
+        symbol=code,
+        model="虚构标注",
+        completed=data["asOf"],
+        sha="fictional",
+        fingerprint="fictional",
+        result=dict(items=labels, events=2, counts={"正向": 1, "中性": 1, "负向": 0, "不确定": 0}),
+    )
+    study = event_research.local_review(news, tone, event_research.background(view, code))
+    c["research"] = {
+        code: dict(news=news, symbol=code, day=data["date"], attempts=[], sentiment=tone)
+    }
+    c["checklists"] = {code: {**study, "mode": "ILLUSTRATION"}}
+    c["opinions"] = {
+        s["id"]: agent_diagnosis.opinion(
+            s,
+            c["rows"][s["id"]],
+            c["market"],
+            c["reports"][s["id"]],
+            c["quarterly"]["rows"][s["id"]],
+            c["checklists"].get(s["id"]),
+        )
+        for s in data["stocks"]
+    }
+    return view
