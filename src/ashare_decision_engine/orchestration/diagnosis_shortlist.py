@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from ashare_decision_engine.features.diagnosis_focus import monthly, priority
 from ashare_decision_engine.orchestration.diagnosis_context import collect_context
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
+from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
 from ashare_decision_engine.orchestration.diagnosis_market import last_cutoff
 from ashare_decision_engine.reporting.diagnosis_center import build_center, compose, inputs, summary
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
@@ -40,32 +41,15 @@ def shortlist(
         if last_cutoff(datetime.now(UTC)) > cutoff:
             yield dict(stage="EXPIRED", day=center["market"]["day"])
             break
-        if symbol in checks:
-            for event in detail_events(layout, symbol, center["market"]["days"]):
-                if event["stage"] == "FINAL":
-                    detail = event["detail"]
-                    params["reviews"].append(detail["sha"])
-                    # Adding filings changes the reviewed title set. Never relabel old text automatically.
-                    old = stored.get(symbol, {}).get("sentiment")
-                    if old:
-                        params["sentiments"].remove(old["sha"])
-                    agent = center.get("agents", {}).get(symbol)
-                    if agent:
-                        params["agents"].remove(agent["sha"])
-                    if symbol in center.get("documents", {}):
-                        params["documents"].remove(center["documents"][symbol]["sha"])
-                    yield dict(
-                        stage="REVIEW", symbol=symbol, sha=detail["sha"], status=detail["status"]
-                    )
-                else:
-                    yield {**event, "symbol": symbol}
-        if symbol in contexts:
-            for event in collect_context(layout, data, symbol):
-                if event["stage"] == "FINAL":
-                    params.setdefault("contexts", []).append(event["receipt"])
-                    yield {**event, "stage": "CONTEXT"}
-                else:
-                    yield event
+        yield from enrich_stock(
+            symbol,
+            center,
+            params,
+            detail=detail_events(layout, symbol, center["market"]["days"])
+            if symbol in checks
+            else None,
+            context=collect_context(layout, data, symbol) if symbol in contexts else None,
+        )
     refreshed = compose(layout, **params)
     html, receipt = build_center(layout, refreshed)
     info = summary(refreshed)

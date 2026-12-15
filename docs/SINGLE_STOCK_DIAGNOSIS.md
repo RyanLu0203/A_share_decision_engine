@@ -96,7 +96,7 @@ uv run --no-sync ashare-decision diagnose shortlist "$BUNDLE_SHA" --count 5 --al
 2. 未复权价格图由实际开高低收绘制，不能从涨跌幅还原。腾讯日线与新浪日线交叉核实，腾讯月线与年度线在可比时复核较细周期汇总。部分报价来自单一来源，见「查来源」。最后一根月 K 或年 K 可能仍在形成。MA5 和 MA20 按所选周期计算。均线和对比标签使用基期 100 的收益链，口径不同。
 3. 支撑和压力采用前一期高、低、收的[经典枢轴点](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support)。第一档已越过时检查第二档，缺数据不标。除权可能让未复权技术位失真。图形不参与研究评分。
 4. 「新闻情绪」按公司代码或简称核对新浪财经、东方财富标题，合并巨潮公告索引。范围为截至收盘的七个自然日，排除当日只有日期的公告，保留最多 8 条及原始出处。结果只覆盖接口返回且匹配的标题。此版不读取新闻正文。
-5. 选择个股会并发请求公开行情和新闻，图表与标题另有 12 秒的获取预算。付费请求只在用户预览并确认后发出。键入搜索、换页、刷新、批量核对和回放不会自动调用模型。
+5. 网页查询、`update` 和 `shortlist` 在同一只股票同时缺少两组记录时，并发核对行情与图表新闻。批量模式逐只处理，行情组最多 15 秒，图表新闻组最多 12 秒。两组预览按到达时间输出，只有核对结束的回执能进入新档。任一组意外中断时不合并半份结果。付费请求只在用户预览并确认后发出。键入搜索、换页、刷新、批量核对和回放不会自动调用模型。
 
 单独固定一只股票的公开图表和标题，可用以下命令。取最后一行的 `receipt` 作为 `CONTEXT_SHA`。在原有 `diagnose build` 参数中增加 `--context "$CONTEXT_SHA"` 可打包离线页面。必须使用同一个市场面板。
 
@@ -154,7 +154,7 @@ macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.
 |---|---|---|
 | 月末底稿 | 固定主板范围、同行、年报和质量门槛 | `reporting/diagnosis_snapshot.py` |
 | 每日市场 | 两份交易日历、61 个交易日的收盘与涨跌、最新总市值和证券状态、中美国债 | `data/providers/diagnosis_panel.py`、`orchestration/diagnosis_market.py` |
-| 单股查询 | 逐组首个有效结果预览、跨来源核对、公告与成交历史 | `orchestration/diagnosis_detail.py`、`data/research_review.py` |
+| 单股查询 | 逐组首个有效结果预览、跨来源核对、公告与成交历史 | `orchestration/diagnosis_detail.py`、`orchestration/diagnosis_enrichment.py`、`data/research_review.py` |
 | 特征 | 诊断日市值重排同行、财报成长、行业动量、市场宽度、技术趋势 | `features/diagnosis_signals.py` |
 | 判断 | 双评分、信息覆盖、否决和等待项 | `features/entry_conditions.py` |
 | 观察名单和图表 | 冻结月榜、日榜及前期枢轴 | `features/diagnosis_focus.py`、`features/diagnosis_candles.py` |

@@ -16,6 +16,7 @@ from ashare_decision_engine.orchestration import (
 )
 from ashare_decision_engine.orchestration.diagnosis_context import collect_context
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
+from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
 from ashare_decision_engine.reporting import diagnosis_diary as diary
 from ashare_decision_engine.reporting.diagnosis_center import build_center, compose, inputs, restore
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
@@ -33,34 +34,12 @@ def _enrich(layout: LakeLayout, data: Row, count: int, watch: str | None, emit: 
     args = inputs(data)
     changed = False
     for code in symbols:
-        if code not in c["details"]:
-            for event in detail_events(layout, code, c["market"]["days"]):
-                if event["stage"] == "FINAL":
-                    detail = event["detail"]
-                    args["reviews"].append(detail["sha"])
-                    old = c.get("research", {}).get(code, {})
-                    if "sentiment" in old:
-                        args["sentiments"].remove(old["sentiment"]["sha"])
-                    if code in c.get("agents", {}):
-                        args["agents"].remove(c["agents"][code]["sha"])
-                    if code in c.get("documents", {}):
-                        args["documents"].remove(c["documents"][code]["sha"])
-                    changed = True
-                    emit(
-                        dict(
-                            stage="REVIEW", symbol=code, sha=detail["sha"], status=detail["status"]
-                        )
-                    )
-                else:
-                    emit({**event, "symbol": code})
-        if code not in c.get("research", {}):
-            for event in collect_context(layout, data, code):
-                if event["stage"] == "FINAL":
-                    args.setdefault("contexts", []).append(event["receipt"])
-                    changed = True
-                    emit({**event, "stage": "CONTEXT"})
-                else:
-                    emit(event)
+        detail = None if code in c["details"] else detail_events(layout, code, c["market"]["days"])
+        context = None if code in c.get("research", {}) else collect_context(layout, data, code)
+        for event in enrich_stock(code, c, args, detail=detail, context=context):
+            if event["stage"] in {"REVIEW", "CONTEXT"}:
+                changed = True
+            emit(event)
     return compose(layout, **args) if changed else data
 
 

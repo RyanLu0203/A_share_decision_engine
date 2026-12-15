@@ -264,3 +264,66 @@ def test_before_april_deadline_recovery_uses_one_year_across_valuation_and_quali
     assert [c["year"] for c in result["stocks"][0]["annual"]] == [2021, 2022, 2023]
     with pytest.raises(ValueError):
         annual_review.check_period(DAY, date(2023, 12, 31))
+
+
+@pytest.mark.parametrize("preview", ["detail", "context"])
+def test_enrichment_exposes_first_preview_before_either_terminal_record(
+    layout, monkeypatch, preview
+):
+    from threading import Barrier, Event, get_ident
+
+    data = archive()
+    monkeypatch.setattr(daily, "priority", lambda _: [SYMBOL])
+    monkeypatch.setattr(daily, "compose", lambda layout, **kw: kw)
+    started = Barrier(2, timeout=5)
+    observed = Event()
+    caller = get_ident()
+    events = []
+
+    def fetch(kind):
+        started.wait()
+        if preview == kind:
+            yield dict(stage="PREVIEW", provider=kind)
+        # Neither stream can finish until the caller has seen the fastest response.
+        if not observed.wait(5):
+            raise TimeoutError("preview was buffered")
+        if kind == "detail":
+            yield dict(stage="FINAL", detail=dict(sha="verified", symbol=SYMBOL, status="PARTIAL"))
+        else:
+            yield dict(stage="FINAL", symbol=SYMBOL, receipt="raw-context")
+
+    def receive(event):
+        assert get_ident() == caller
+        if event["stage"] == "PREVIEW":
+            assert event["provider"] == preview
+            observed.set()
+        events.append(event)
+
+    monkeypatch.setattr(daily, "detail_events", lambda *_: fetch("detail"))
+    monkeypatch.setattr(daily, "collect_context", lambda *_: fetch("context"))
+    args = daily._enrich(layout, data, 1, SYMBOL, receive)
+    assert [r["stage"] for r in events] == ["PREVIEW", "REVIEW", "CONTEXT"]
+    assert all(r["symbol"] == SYMBOL for r in events)
+    assert args["reviews"] == ["verified"] and args["contexts"] == ["raw-context"]
+    assert data == archive()
+
+
+def test_broken_context_cannot_publish_a_partial_reference_update():
+    from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
+
+    def broken():
+        yield {"stage": "PREVIEW"}
+        raise RuntimeError("source failed")
+
+    detail = {"stage": "FINAL", "detail": {"symbol": SYMBOL, "status": "PARTIAL", "sha": "detail"}}
+    context = {"stage": "FINAL", "symbol": SYMBOL, "receipt": "context"}
+    params = {"reviews": []}
+    for seq in ([], [context, context], [context | {"symbol": "600001.SH"}], broken()):
+        stream = enrich_stock(SYMBOL, {}, params, detail=iter([detail]), context=iter(seq))
+        with pytest.raises((RuntimeError, ValueError)):
+            list(stream)
+        assert params == {"reviews": []}
+    mixed = detail | {"detail": detail["detail"] | {"symbol": "600001.SH"}}
+    with pytest.raises(ValueError, match="mismatch"):
+        list(enrich_stock(SYMBOL, {}, params, detail=iter([mixed]), context=None))
+    assert params == {"reviews": []}
