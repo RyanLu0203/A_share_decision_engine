@@ -701,6 +701,7 @@ const Center = (() => {
     if (a === "lensBatch") return FocusLists.batch();
     if (a === "lensLevels") return Candles.method(U.byId.get(S.id), view.chart);
     if (a === "lensZoom") Candles.zoom(view.chart, v);
+    if (a === "lensPeriod" && view.chart === "day") Candles.periodMode(v);
     if (a === "lensNews") view.tab = "news";
     if (a === "lensJump") {
       view.tab = v;

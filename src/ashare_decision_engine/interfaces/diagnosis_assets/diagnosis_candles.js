@@ -36,57 +36,125 @@ const Candles = (() => {
       skipped: [],
     };
   }
-  function levelInfo(prices) {
-    const levels = prices.levels;
-    if (!levels || !prices.current) return [];
-    const close = prices.bars.at(-1)[4];
+  let aheadFor = "";
+  const calendar = () => D.center.market.days;
+  function basis(src, period) {
+    const ahead = period === "day" && aheadFor === S.id;
+    return (ahead && PriceLevels.reference(src, period, calendar(), true)) ||
+      PriceLevels.reference(src, period, calendar());
+  }
+  function levelInfo(src, period) {
+    const ref = basis(src, period);
+    if (!ref) return [];
+    const close = ref.current[4];
     return [
       ["s", "支撑", "#087b74"],
       ["r", "压力", "#b16119"],
     ].map(([kind, title, color]) => {
-      const choices = [1, 2].filter((n) => levels[kind + n] > 0);
-      const index = choices.find((n) =>
-        kind === "s" ? levels[kind + n] < close : levels[kind + n] > close,
-      );
-      const value = index ? levels[kind + index] : null;
+      const caption = kind.toUpperCase() + "1", value = ref.prices[kind + "1"];
       return {
-        title,
-        color,
-        value,
-        caption: index ? kind.toUpperCase() + index : "",
-        delta: value ? (value / close - 1) * 100 : null,
+        kind, title, color, caption,
+        value: value > 0 ? value : null,
+        delta: value > 0 ? (value / close - 1) * 100 : null,
       };
     });
   }
-  function levelRow(src) {
-    const items = levelInfo(src);
-    if (!items.length) return `<p class="kFoot">可核对的相邻周期不足，暂停标注支撑和压力。</p>`;
-    return `<div class="kLevels">${items
-      .map(
-        (x) => `<div style="--accent:${x.color}"><span>${x.title} ${x.caption}</span>
-      <strong>${x.value ? num(x.value, 2) : "—"}</strong><small>${x.value ? pct(x.delta, 2, true) : "无有效位"}</small></div>`,
-      )
-      .join("")}
-      ${button("lensLevels", "怎么算 " + icon("right", 13), "", "link")}</div>`;
+
+  function outcome(ref, x, period) {
+    if (!x.value) return "非正价，暂停标注";
+    if (ref.next) return "距本日收盘 " + pct(x.delta, 2, true);
+    const upward = x.kind === "r";
+    const [, op, h, low, cl] = ref.current;
+    const start = PriceLevels.relation(op, x.value);
+    const compare = PriceLevels.relation(cl, x.value);
+    const edge = PriceLevels.relation(upward ? h : low, x.value);
+    const status = PriceLevels.interaction(ref.current, x.kind, x.value);
+    const last = period === "day" ? "收盘" : "最新";
+    const end = compare === 0 ? "落在线上" : compare > 0 ? "在线上方" : "在线下方";
+    if (status === "opened") {
+      const begin = start === 0 ? "开在线上" : upward ? "开在上方" : "开在下方";
+      return begin + " · " + last + end;
+    }
+    if (status === "missed")
+      return (upward ? "最高 " + num(h, 2) : "最低 " + num(low, 2)) + " · 未触及";
+    const begin = edge === 0 ? "触线" : upward ? "盘中上穿" : "盘中下穿";
+    return begin + " · " + last + end;
+  }
+
+  function counts(src) {
+    const stats = PriceLevels.statistics(src, calendar());
+    if (!stats.n) return "<p>缺少连续的双源日线，暂不统计。</p>";
+    function rate(row) {
+      const hits = row.equal + row.through + row.returned;
+      return hits ? row.returned + " / " + hits : row.missed ? "未触及" : "无样本";
+    }
+    const descriptions = {
+      pivot: "经典枢轴 S1 / R1", half_range: "前收 ± 前日半振幅",
+      prior_extreme: "前日低点 / 高点", channel20: "前 20 日低点 / 高点",
+    };
+    return `<h3>这只股票过去触线后发生了什么？</h3>
+      <p>${day(stats.start)} 至 ${day(stats.end)}，共 ${stats.n} 个可核对交易日。每行显示「回到原侧次数 / 触及次数」。</p>
+      <div class="levelStudy"><b>预先计算的线</b><b>支撑侧</b><b>压力侧</b>
+       ${Object.entries(descriptions).map(([k, title]) =>
+         `<span>${title}</span><span>${rate(stats.results[k].s)}</span><span>${rate(stats.results[k].r)}</span>`).join("")}</div>
+      <p>支撑侧要求开在上方、最低触及，收盘严格高于线才算回到原侧。压力侧相反。开盘恰好在线上或已越过，单独排除。收在线上计入触及。仅比较有连续 21 日双源价格、前日和当日存在高低价差的窗口。</p>
+      <p>各方法的触及日不同。样本为当前档案的回看，未扣成本，不能据此推断下一次反转概率。</p>`;
+  }
+  function priceBand(src, ref) {
+    const channel = PriceLevels.channel(src, calendar(), ref.next);
+    if (!channel) return '<p>连续 20 个交易日的双源日线不足，暂不显示价格通道。</p>';
+    const definition = ref.next ? "截至本日" : "截至前一交易日";
+    return `<p class="levelBand">${definition}的 20 日区间
+      <span>低点 <b>${num(channel.low, 2)}</b>（${day(channel.lowDay)}）</span>
+      <span>高点 <b>${num(channel.high, 2)}</b>（${day(channel.highDay)}）</span></p>`;
+  }
+  function levelRow(src, period) {
+    const ref = basis(src, period);
+    if (!ref) return '<p class="kFoot">相邻周期、有效振幅或价格依据不足，暂停标注支撑和压力。</p>';
+    const [stamp, , high, low, cl] = ref.anchor;
+    const showBoth = period === "day" && PriceLevels.reference(src, period, calendar(), true);
+    const toggle = showBoth
+      ? seg("lensPeriod", { current: "本日复核", next: "下一交易日参考" }, ref.next ? "next" : "current", "枢轴计算日期")
+      : "";
+    const actual = period === "day" ? day(ref.current[0]) + " 复核" : "当期观察 · 尚可能变化";
+    return `<div class="levelProof">
+      <div class="levelHeader"><b>经典枢轴 · ${ref.next ? "下一交易日参考" : actual}</b>${toggle}</div>
+      <div class="kLevels">${levelInfo(src, period).map((x) =>
+        `<div style="--accent:${x.color}"><span>${x.caption} ${x.title}参考</span>
+          <strong>${x.value ? num(x.value, 2) : "—"}</strong><small>${outcome(ref, x, period)}</small></div>`,
+      ).join("")}</div>
+      <p>取 ${day(stamp)} ${period === "day" ? "" : "结束的上期"}高 ${num(high, 2)}、低 ${num(low, 2)}、收 ${num(cl, 2)}，P = ${num(ref.prices.pivot, 3)} 元。</p>
+      ${period === "day" ? priceBand(src, ref) : ""}
+      <div class="levelHeader"><small>按未舍入的价格判断，显示到分。仅作参照，不计分。</small>
+        ${button("lensLevels", "计算依据" + (period === "day" ? "与触线记录 " : " ") + icon("right", 13), "", "link")}</div>
+    </div>`;
   }
   function method(s, k) {
-    const level = part(s, k)?.levels;
-    const price = (x) => (x > 0 ? num(x, 3) : "—");
+    const src = part(s, k);
+    const ref = basis(src, k);
+    if (!ref) return;
+    const level = ref.prices;
+    const price = (x) => (x > 0 ? num(x, 4) : "—");
+    const [, , h, low, cl] = ref.anchor;
+    const attribution = (ref.source || "").split("+").map(source).join(" / ");
     modal(
-      "支撑与压力怎么看",
-      `<div class="lensDocs"><h3>前一期的经典枢轴点</h3>
-      <p>按当前${labels[k]}周期，用右侧最后一根 K 线之前的已结束周期计算。切换日、月、年时会更换参考期。图上画的是最新一期的参考线，历史悬停不会倒推当时的信号。</p>
-      ${
-        level
-          ? `<p>基准期截至 ${day(level.anchor)}　·　枢轴 P 为 ${price(level.pivot)} 元。</p>
-      <p>支撑 S1　${price(level.s1)}　　S2　${price(level.s2)}<br>压力 R1　${price(level.r1)}　　R2　${price(level.r2)}</p>`
-          : ""
-      }
-      <p>P =（最高价 + 最低价 + 收盘价）÷ 3<br>S1 = 2P − 最高价　　R1 = 2P − 最低价<br>S2 = P − 振幅价差　　R2 = P + 振幅价差<br>振幅价差 = 最高价 − 最低价</p>
-      <p>支撑选当前收盘下方第一档有效正价，压力选上方第一档。跨过第一档后再检查第二档，均已越过时留空。百分比是相对收盘的距离。价格按未复权口径显示，分红、除权或拆股可能造成跳空。</p>
-      <p>这些是技术观察位，不构成预测、止损指令或买卖信号。未进入价值分和择时分。</p>
-      <a href="https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support" target="_blank" rel="noopener noreferrer">经典枢轴公式 · Fidelity ↗</a></div>`,
+      "支撑与压力的计算依据",
+      `<div class="lensDocs"><h3>${ref.next ? "下一交易日参考" : labels[k] + "当期复核"} · 经典枢轴点</h3>
+      <p>基准期截至 ${day(level.anchor)}，来源为 ${esc(attribution || "未标注")}。图右端始终标记第一档。即使收盘已越过，也不改选另一条线。历史悬停只更新开高低收。</p>
+      <p>P =（高 + 低 + 收）÷ 3<br>（${price(h)} + ${price(low)} + ${price(cl)}）÷ 3 = ${price(level.pivot)} 元。</p>
+      <p>S1 = 2P − 高 = ${price(level.s1)}　　R1 = 2P − 低 = ${price(level.r1)}<br>
+       S2 = P −（高 − 低）= ${price(level.s2)}<br>R2 = P +（高 − 低）= ${price(level.r2)}</p>
+      <p>日线本日复核只用前一交易日数据。下一交易日参考使用本日已核对的高低收，尚无下一交易日结果。月线、年线按前一个完整月或年计算，最右一根可仍在形成。未复权价格可能受分红和除权影响。</p>
+      ${k === "day" && !D.sample ? counts(src) : ""}
+      <h3>方法出处与局限</h3>
+      <p>枢轴点来自公开公式。20 日价格通道反映历史高低点。前收上下半个前日振幅是本项目的简单对照。以上均不代表真实委托量，也没有进入价值分、择时分或风控裁决。</p>
+      <p><a href="https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support" target="_blank" rel="noopener noreferrer">Fidelity · 枢轴公式 ↗</a>　
+      <a href="https://www.tradingview.com/support/solutions/43000521824-pivot-points-standard/" target="_blank" rel="noopener noreferrer">TradingView · Classic ↗</a>　
+      <a href="https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/price-channels" target="_blank" rel="noopener noreferrer">StockCharts · 价格通道 ↗</a></p></div>`,
     );
+  }
+  function periodMode(v) {
+    aheadFor = v === "next" ? S.id : "";
   }
   function source(id) {
     return (
@@ -161,7 +229,7 @@ const Candles = (() => {
       ${sizes.length > 1 ? seg("lensZoom", Object.fromEntries(sizes.map((x) => [x, x === n ? "全部" : x + (mode === "month" ? "月" : mode === "day" ? "日" : "年")])), count, "可见 K 线数量") : ""}</div>
       <div class="kRead" id="ohlcRead" aria-live="off"></div>
       <div id="ohlcChart" data-period="${mode}" tabindex="0" role="group" aria-label="${labels[mode]}图，左右方向键逐根查看"></div>
-      ${levelRow(price)}
+      ${levelRow(price, mode)}
       <div class="kFoot">${button("lensSource", esc(last || "行情来源") + " ↗", "", "link")}<span>${num(count)} 根${labels[mode]} · 未复权${price.skipped.length ? " · 隔离 " + price.skipped.length + " 期" : ""}</span></div>
       ${!rec && !D.sample ? "<small>仅展示逐股核对中的真实日线。</small>" : ""}`
     );
@@ -182,7 +250,7 @@ const Candles = (() => {
         period,
       ).slice(-n),
     );
-    const lv = levelInfo(src).filter((x) => exists(x.value));
+    const lv = levelInfo(src, k).filter((x) => exists(x.value));
     const w = Math.floor(node.clientWidth),
       h = Math.floor(node.clientHeight);
     if (w < 100 || h < 80) return;
@@ -280,13 +348,13 @@ const Candles = (() => {
         const y = Y(x.value),
           ty = yTags[i];
         return (
-          line(left, y, right, y, x.color, 'stroke-width="1.15" stroke-dasharray="4 4"') +
+          line(Math.max(left, right - Math.max(step, 0.16 * (right - left))), y, right, y, x.color, 'stroke-width="1.15" stroke-dasharray="4 4"') +
           line(right, y, right + 5, ty, x.color) +
           box(right + 4, ty - 9, w - right - 4, 18, x.color, 3) +
           text(
             (right + w + 4) / 2,
             ty + 4,
-            (compact ? x.title.slice(0, 1) : x.title) + " " + num(x.value, 2),
+            x.caption + " " + num(x.value, 2),
             "white",
           )
         );
@@ -341,5 +409,5 @@ const Candles = (() => {
   function zoom(k, v) {
     if (labels[k] && Number(v) > 0) ranges[k] = Number(v);
   }
-  return { panel, mount, zoom, part, method, source };
+  return { panel, mount, zoom, part, method, source, periodMode };
 })();

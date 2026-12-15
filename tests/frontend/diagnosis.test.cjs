@@ -391,3 +391,92 @@ test("unready, offline, stale or empty pages cannot submit sentiment", async () 
     assert.equal(f.calls.length, 0);
   }
 });
+
+const levelTool = loadResearch("diagnosis_levels.js", "PriceLevels", {});
+function chartPair() {
+  const a = ["2025-01-08", 10, 12, 9, 9], b = ["2025-01-09", 10, 14, 8, 13];
+  const days = [a[0], b[0]];
+  const chart = {
+    bars: [a, b], skipped: [], current: true, attribution: ["sina_day", "tencent_day"],
+    levels: { anchor: a[0], pivot: 10, s1: 8, r1: 11, s2: 7, r2: 13 },
+  };
+  return { a, b, days, chart };
+}
+
+test("fixed first levels never move with the target close, next-session prices cannot leak back", () => {
+  const { a, b, days, chart } = chartPair();
+  assert.deepEqual({ ...levelTool.pivot(a) }, chart.levels);
+  const view = () => levelTool.reference(chart, "day", days);
+  const next = () => levelTool.reference(chart, "day", days, true);
+  assert.equal(view().prices.r1, 11);
+  assert.equal(view().source, "sina_day");
+  assert.equal(next().prices.anchor, b[0]);
+  assert.equal(next().source, "tencent_day");
+  const ahead = next().prices.s1;
+  b[4] = 8;
+  assert.notEqual(ahead, next().prices.s1);
+  assert.equal(view().prices.r1, 11);
+  assert.equal(view().prices.s1, 8);
+  b[2] = b[3] = b[4] = b[1] = 10;
+  assert.equal(next(), null);
+});
+
+test("stale, inconsistent, missing and non-adjacent anchors are suppressed", () => {
+  for (const mutate of [
+    (x) => { x.chart.current = false; },
+    (x) => { x.chart.levels.r1 = 1; },
+    (x) => { x.chart.levels = null; },
+    (x) => { x.chart.skipped = [x.a[0]]; },
+    (x) => { x.days.splice(1, 0, "2025-01-08"); x.a[0] = "2025-01-06"; },
+    (x) => { x.b[4] = NaN; },
+    (x) => { x.days.push("2025-01-10"); },
+  ]) {
+    const sample = chartPair();
+    mutate(sample);
+    for (const next of [false, true])
+      assert.equal(levelTool.reference(sample.chart, "day", sample.days, next), null);
+  }
+  const { a, days, chart } = chartPair();
+  for (const [k, prior, far] of [["month", "2024-12-31", "2024-11-29"], ["year", "2024-12-31", "2023-12-29"]]) {
+    a[0] = chart.levels.anchor = prior;
+    assert.equal(levelTool.reference(chart, k, days).prices.r1, 11);
+    assert.equal(levelTool.reference(chart, k, days, true), null);
+    a[0] = chart.levels.anchor = far;
+    assert.equal(levelTool.reference(chart, k, days), null);
+  }
+});
+
+test("overnight gaps, misses, exact closes and intraday crosses are distinct", () => {
+  const status = (op, hi, lo, cl, side, line = 10) =>
+    levelTool.interaction(["2025-01-09", op, hi, lo, cl], side, line);
+  assert.equal(status(9, 11, 8, 11, "s"), "opened");
+  assert.equal(status(10, 11, 9, 11, "r"), "opened");
+  assert.equal(status(11, 12, 10.01, 11, "s"), "missed");
+  assert.equal(status(11, 12, 10, 10, "s"), "equal");
+  assert.equal(status(11, 12, 9, 10.01, "s"), "returned");
+  assert.equal(status(9, 11, 9, 10.01, "r"), "through");
+  assert.equal(status(9, 10, 8, 9.99, "r"), "returned");
+  assert.equal(status(11, 12, 10, 10, "s", 10 - 1 / 300), "missed");
+  assert.equal(status(11, 12, 10, 10, "s", 10 + 1 / 300), "through");
+});
+
+test("twenty completed bars exclude the scored day, reject single-source and gapped windows", () => {
+  const days = Array.from({ length: 21 }, (_, i) => "2025-01-" + String(i+1).padStart(2,"0"));
+  const chart = { current: true, skipped: [], bars: days.map(d => [d, 10, 11, 9, 10]),
+    attribution: days.map(() => "tencent_day+sina_day") };
+  chart.bars[20] = [days[20], 10, 12, 8, 9.5];
+  assert.equal(levelTool.channel(chart, days, false).high, 11);
+  assert.equal(levelTool.channel(chart, days, true).high, 12);
+  const tally = levelTool.statistics(chart, days);
+  assert.equal(tally.n, 1);
+  assert.equal(tally.results.pivot.s.returned, 1);
+  assert.equal(tally.results.pivot.r.returned, 1);
+  assert.equal(tally.results.half_range.r.returned, 1);
+  chart.attribution[0] = "sina_day";
+  assert.equal(levelTool.channel(chart, days, false), null);
+  assert.equal(levelTool.statistics(chart, days).n, 0);
+  chart.attribution[0] = "tencent_day+sina_day";
+  chart.skipped = [days[12]];
+  assert.equal(levelTool.channel(chart, days, true), null);
+  assert.equal(levelTool.statistics(chart, days).n, 0);
+});

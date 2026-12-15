@@ -126,7 +126,7 @@ flowchart TB
 | 行业动量 | 行业 20 日涨跌中位数的跨行业百分位与行业内部站上 MA20 的比例等权 | 择时 15 份。同行数量不足时暂停 |
 | 诊断合成 | 价值总权重 100，入场时机总权重 90。已有项贡献 ÷ 总权重为下界，缺项全部取满分形成上界 | 入围要求价值至少 70、择时已核权重至少 84、择时下界至少 65。另有市场和风险约束。分数和区间均不是概率 |
 | 日、月、年 K | 直接展示未复权开高低收。日线双源比对，月线与日线汇总、年线与月线汇总在有可比时复核。汇总取首开、最高、最低和末收 | 透视价格形态。末根可仍在形成。K 线上 MA5 和 MA20 按所选周期的未复权收盘计算，可能与涨跌幅链式指数不同 |
-| 支撑与压力 | 前一完整周期 P =（高 + 低 + 收）÷ 3。S1 = 2P − 高，R1 = 2P − 低。S2 与 R2 为 P 减或加高低价差 | 仅在现价下方选有效支撑、上方选有效压力。第一档已突破看第二档，均越过或基准期缺失则留空。参照 [Fidelity 经典枢轴点](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support) 后扩展到月和年。未复权价格受分红拆股影响 |
+| 支撑与压力 | 前一完整周期 P =（高 + 低 + 收）÷ 3。S1 = 2P − 高，R1 = 2P − 低。S2 与 R2 为 P 减或加高低价差 | 图上固定第一档，列出开盘越过、盘中触及与收盘落点。日 K 分开显示本日复核和下日参考，对照前日高低点、半幅线和前 20 日区间。相邻期缺失时留空。参照 [Fidelity 经典枢轴点](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support) 后扩展到月和年。未复权价格受分红拆股影响 |
 | 滚动财报 | 非年末期的近十二个月数额 = 上年全年 + 本期累计 − 上年同期。年报直接取全年，资产负债表取期末。市值除以正的滚动利润、滚动经营现金流和归母权益 | 独立展示市盈率、市现率和市净率。滚动财务用于复核，原 C 组仍按统一年度打分 |
 | 组合试算 | 月末价格、100 股整手、资金预算与持仓集中度限制。复核现有持仓、现金、风险与同业集中 | 使用月末独立试算。不会自动将每日候选变成买入数量 |
 
@@ -277,7 +277,7 @@ flowchart TB
 | 优先级与阶段 | 交付内容 | 完成标准与降级 |
 |---|---|---|
 | V1.4 · 数据连续性 | 启动或打开联网首页检查最新已完成月份与收盘快照，滚动财务、滞后融资和逐股证据分层归档 | 重复执行复用已有版本。切换行情日清空旧逐股证据，重算失败保留上次有效档案。未部署后台定时器 |
-| V1.5 · 独立研究 | 五问报告、四个逻辑角色、公告原件页码、计费预览和历史判断，提供配对实验入口 | 无凭据可运行本地复核。模型和公告证据单独核验。新闻权重为零，模型没有更改交易状态的权限 |
+| V1.5 · 独立研究 | 五问报告、四个逻辑角色、公告原件页码、一键情绪分析和历史判断，提供配对实验入口 | 无凭据可运行本地复核。模型和公告证据单独核验。新闻权重为零，模型没有更改交易状态的权限 |
 | 接下来 · 连续观察 | 收集覆盖、延迟、冲突、失败回退与更正记录。查清订单净额和融资的可用日，复核除权、停牌、退市与更名 | 保留当天原始候选和未入选分母。缺项保留区间。先判断样本是否有代表性 |
 | 接下来 · 事件评估 | 对公告、新闻首发、转载与更正做人工盲标。复核引文准确率、实体及方向 F1、重复和拒答。按事件分组、按时间切分 | 同日匹配实验先看信号方向与样本数，再比较含与不含事件的同一冻结模型。报告按日分块区间、成本和不确定性。留出集未通过则保持零权重 |
 | 并行研究 · EV/EBITDA | 使用原表逐项桥接 EV 和 EBITDA，比较三因子、低倍数、同行隐含价值与第四因子，金融公司单独建模 | 保持同股、同钟、同费用。严格口径与代理值分别列示，避免从覆盖差异推断模型优势 |
@@ -295,7 +295,7 @@ flowchart TB
 | 估值与质量 | [月度估值](MONTHLY_VALUATION.md) · [财务质量](FINANCIAL_QUALITY.md) · [联合模型](JOINT_BACKTEST.md) |
 | 研究对照 | [择时](TIMING_STUDY.md) · [市场状态](REGIME_STUDY.md) · [宏观估值](MACRO_STUDY.md) · [情绪与资金](FLOW_STUDY.md) |
 | 双评分与月榜 | [收盘特征](../src/ashare_decision_engine/features/diagnosis_signals.py) · [入场条件](../src/ashare_decision_engine/features/entry_conditions.py) · [月榜排序](../src/ashare_decision_engine/features/diagnosis_focus.py) |
-| K 线与新闻 | [价格核验](../src/ashare_decision_engine/features/diagnosis_candles.py) · [标题筛选](../src/ashare_decision_engine/features/diagnosis_headlines.py) · [情绪引文](../src/ashare_decision_engine/features/headline_sentiment.py) |
+| K 线与新闻 | [价格核验](../src/ashare_decision_engine/features/diagnosis_candles.py) · [技术位对照](../src/ashare_decision_engine/features/level_study.py) · [标题筛选](../src/ashare_decision_engine/features/diagnosis_headlines.py) · [情绪引文](../src/ashare_decision_engine/features/headline_sentiment.py) |
 | 换月与日档 | [更新编排](../src/ashare_decision_engine/orchestration/diagnosis_daily.py) · [年度选择](../src/ashare_decision_engine/features/fiscal.py) · [季度财报](../src/ashare_decision_engine/features/quarterly.py) · [融资核对](../src/ashare_decision_engine/orchestration/diagnosis_funding.py) |
 | 事件与风险复核 | [事件解释](../src/ashare_decision_engine/features/event_research.py) · [核对原文](../src/ashare_decision_engine/features/document_checks.py) · [累计金额](../src/ashare_decision_engine/features/quarterly_document.py) · [关联销售](../src/ashare_decision_engine/features/related_party_sales.py) · [独立审查](../src/ashare_decision_engine/features/agent_diagnosis.py) · [前向配对](../src/ashare_decision_engine/features/event_comparison.py) |
 | 总计划与决策边界 | [完整建设计划](PROJECT_PLAN.md) · [策略规则](architecture/DECISION_POLICY_RFC.md) |

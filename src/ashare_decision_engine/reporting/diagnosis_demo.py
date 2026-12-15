@@ -62,6 +62,7 @@ def render(data: Row, *, session: str | None = None) -> bytes:
             css += "\n" + (root / name).read_text(encoding="utf-8")
         extras = [
             "diagnosis_focus.js",
+            "diagnosis_levels.js",
             "diagnosis_candles.js",
             "diagnosis_news.js",
             "diagnosis_observations.js",

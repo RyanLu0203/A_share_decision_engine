@@ -90,11 +90,43 @@
  .focusRank{display:none}.focusLabels span:first-child{grid-column:1}.focusRow .fav{width:21px}
  .focusRow small{font-size:10px}.focusStat b{font-size:14px}.focusBox>footer{font-size:11px}
  .kToolbar .seg button{padding:5px 7px}.kToolbar{gap:6px}.kToolbar h2{font-size:14px}
- .kLevels{gap:6px 12px}.kLevels small{display:none}.kLevels span{font-size:11px}
+ .kLevels{gap:6px 12px}.kLevels span{font-size:11px}
 }
 @media print{
  .lensAnalysis{grid-template-columns:minmax(0,2fr) minmax(195px,1fr);break-inside:avoid}
  #ohlcChart{height:162px}.lensPlot{gap:4px;padding:10px}.kLevels{padding:4px}
  .kFoot,.focusPage,.kLineMeta .seg,.kToolbar .seg,.kLevels .link,.newsLead button{display:none}
  .newsItem{break-inside:avoid}.kRead>div{font-size:9px}
+}
+
+/* Keep the calculation clock beside the fixed first-tier reference levels. */
+.levelProof {margin-top:8px;background:#f6f9fb;border:1px solid #dce6ec;border-radius:10px;padding:12px 14px;min-width:0}
+.levelHeader {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
+.levelHeader>b {font-size:13px;font-weight:620;color:#23495c}
+.levelHeader .seg {font-size:12px;background:#e8eff3}
+.levelHeader .seg button {font-size:12px;padding:6px 10px}
+.levelHeader .link {font-size:12px;color:var(--teal);display:inline-flex;gap:4px;align-items:center}
+.levelProof .kLevels {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 0 3px;gap:8px 12px}
+.levelProof .kLevels>div {background:white;white-space:normal;gap:4px 8px;padding:10px 12px;border-radius:6px}
+.levelProof .kLevels span {white-space:nowrap}
+.levelProof .kLevels small {flex-basis:100%;color:#4a6074;font-size:12px}
+.levelProof p,.levelHeader small {font-size:12px;line-height:1.65;color:#576f82;margin:5px 0}
+.levelBand span {display:inline-block;margin-right:4px}
+.levelBand b {color:#24465b}
+.levelStudy {display:grid;grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr));gap:1px;border:1px solid #e2ecee;background:#e2ecee;font-size:13px}
+.levelStudy>* {background:#fff;padding:9px 7px;text-align:right}
+.levelStudy>b {background:#f1f7f8;color:#284c5d}
+.levelStudy>:nth-child(3n+1) {text-align:left}
+@media(max-width:540px) {
+ .levelProof {padding:11px}
+ .levelProof .kLevels {gap:6px}
+ .levelProof .kLevels>div {padding:8px 6px;align-content:start}
+ .levelProof .kLevels strong {font-size:16px}
+ .levelProof .kLevels small {line-height:1.5}
+ .levelStudy {font-size:12px}
+ .levelStudy>* {padding:8px 4px}
+}
+@media(max-width:370px) {
+ .levelProof .kLevels {grid-template-columns:minmax(0,1fr)}
+ .levelHeader .seg button {padding:5px 6px}
 }

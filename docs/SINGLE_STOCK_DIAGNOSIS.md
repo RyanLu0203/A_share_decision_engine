@@ -98,7 +98,7 @@ uv run --no-sync ashare-decision diagnose shortlist "$BUNDLE_SHA" --count 5 --al
 
 1. 在「诊断依据」切换日 K、月 K、年 K、均线或对比，点不同区间控制显示根数。滑动指针或在图中按方向键查看单根开高低收。红色表示收高于开，绿色表示收低于开。较前收变化另列。
 2. 未复权价格图由实际开高低收绘制，不能从涨跌幅还原。腾讯日线与新浪日线交叉核实，腾讯月线与年度线在可比时复核较细周期汇总。部分报价来自单一来源，见「查来源」。最后一根月 K 或年 K 可能仍在形成。MA5 和 MA20 按所选周期计算。均线和对比标签使用基期 100 的收益链，口径不同。
-3. 支撑和压力采用前一期高、低、收的[经典枢轴点](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support)。第一档已越过时检查第二档，缺数据不标。除权可能让未复权技术位失真。图形不参与研究评分。
+3. 支撑和压力采用前一期高、低、收的[经典枢轴点](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support)。日 K 的「本日复核」先按前一个完整交易日确定 S1、R1，即使当日突破也保留原线。开盘已越过、触后回到原侧、收在线上和收盘穿越分别列示。「下一交易日参考」只使用最新已核实的完整日 K。「计算依据与触线记录」列出价格、来源、公式和该股的四种画线方法对照。月 K、年 K 只使用相邻的上一完整期。数据冲突或相邻期缺失时暂停标注。未复权价格会受分红拆股影响，参考线不进入研究评分。详见[技术位复核](#技术位复核)。
 4. 「新闻情绪」按公司代码或简称核对新浪财经、东方财富标题，合并巨潮公告索引。范围为截至收盘的七个自然日，排除当日只有日期的公告，保留最多 8 条及原始出处。结果只覆盖接口返回且匹配的标题。此版不读取新闻正文。
 5. 网页查询、`update` 和 `shortlist` 在同一只股票同时缺少两组记录时，并发核对行情与图表新闻。批量模式逐只处理，行情组最多 15 秒，图表新闻组最多 12 秒。两组预览按到达时间输出，只有核对结束的回执能进入新档。任一组意外中断时不合并半份结果。联网版点击「情绪分析」即授权本批输入使用一次计费接口。键入搜索、换页、刷新、批量核对和回放不会自动调用模型。
 
@@ -222,3 +222,21 @@ uv run --no-sync ashare-decision diagnose replay "$REVIEW_SHA" --single
 - `diagnosis-center` 与 `diagnosis-reviews` 保存页面、输入投影、构建回执和单次诊断。
 
 记录分开保留行情日期、财报期间、各来源采集时间与核对时间。当下取得的历史观察无法证明当时已知，不得回填历史选股。浏览器验收可用安装了 Playwright 和 Chromium 的环境运行 `node tests/frontend/diagnosis_center.browser.cjs path/to/file.html`，也可用 `CHROME_BIN` 指定本机浏览器。
+
+## 技术位复核
+
+[富达](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/pivot-points-resistance-support)与 [TradingView Classic](https://www.tradingview.com/support/solutions/43000521824-pivot-points-standard/) 的前两档算法相同。取前一个完整周期最高价 H、最低价 L、收盘价 C。P 为三者算术平均，S1 为 2P−H，R1 为 2P−L，S2 为 P−(H−L)，R2 为 P+(H−L)。日、月、年采用同周期上期作为基准，属于本产品的周期设置。图中仅标 S1 与 R1。按未舍入价格比较，显示精度与实际计算精度不同。没有仅凭公式推断委托量或给出买卖指令。
+
+「下一交易日参考」只在确认当日收盘、当前与前一日连续且有效时出现。它不会拿当日高低点解释同一日的走势。过往区间可参照 [StockCharts 价格通道](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/price-channels)。本日复核排除当日，下一交易日参考可包含本日。二十日高低点来自连续双源日 K，重复极值显示最近一次出现的日期。发生除权或分红时，需另查公司行动。
+
+本地复算使用已锁定档案和指定复核时点，离线输出 JSON。`AS_OF` 为带时区的 ISO 8601 时间，须不早于输入实际取得时间。
+
+```bash
+uv run --no-sync python scripts/level_study.py --bundle "$BUNDLE_SHA" --as-of "$AS_OF"
+```
+
+- `retrospective-price-levels.v1` 只复核当前档案里有日 K 的股票。为对齐四种方法，每次要求目标日和前 20 个交易日的腾讯与新浪日 K 一致，剔除前日或目标日无高低价差的样本。各方法分别用经典第一档、前收上下半个前日高低价差、前日低高点和此前 20 日低高点。半幅线是为核对经典公式而设置的简单对照。
+- 支撑侧要求开盘在线上方，日内最低价不高于线，收盘严格高于线才算收回。压力侧相反。开盘恰好在线上或已越过者单列。收在线上计入触及。按六分之一分的整数单位复算分数价位，并逐次核对生产公式。
+- 触及后收回比例按各方法的触及次数计算，分母会变化。另在开盘同时位于经典线和半幅线正确一侧的共同股票日上，比较「触及且收回」发生率。先在每个交易日计算差值，再按日等权平均。按连续日期进行循环区块抽样，保留当日横截面。固定随机种子和一万次抽样，报告 5 日区块的 2.5% 和 97.5% 分位，同时列出 3 日和 10 日敏感性。
+- 敏感性样本另要求 21 日收盘价与市场面板一致，窗口内 20 次相邻日涨跌幅推得的价格与实际差异不超过半分。此筛查不能确认或排除全部公司行动。空分母与过短的抽样窗口保持空值。
+- 这是按已取得 K 线回看的描述性研究。今日入选样本可能存在选择偏差。没有按历史时点重建全市场，也没有处理成交、滑点、税费或按日内路径模拟买卖。不能把收回比例解释为交易胜率。结论无权改写评分、研究状态或交易权限。
