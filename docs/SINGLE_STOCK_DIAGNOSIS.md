@@ -1,8 +1,10 @@
-# A / SHARE 单股诊断 · V1.3
+# A / SHARE 单股诊断 · V1.5
 
 [架构图、算法、历史实验和分阶段验收](DIAGNOSIS_ROADMAP.md)
 
 输入代码或简称，先看诊断日、财报期和数据状态，再分别看投资价值、入场时机和否决理由。算法只做收盘后的研究分类。所有模式均禁用历史信号回填、策略采纳和交易执行。
+
+无密钥示例中搜索 `DEMO001`，可以看到虚构公司财报、三条示例标题归并的两个事件、五问报告和风险复核。所有演示数据只在样本视图中生成，不能作为事件对照样本。
 
 ## 用一分钟试用
 
@@ -13,7 +15,7 @@ uv run --locked --no-dev ashare-decision diagnose build --sample
 ```
 
 - 样本包含 160 只虚构公司，无需数据库、行情账户或网络采集。示例走势和逐股数据是合成的。真实版不会用示例填补缺项。
-- 按 ⌘ K 或 Ctrl K 搜索。选择股票后依次查看「诊断依据」「评分拆解」「资金与公告」「新闻情绪」。按「查来源」看采用值、冲突、失败、公开接口、时间和回执。按「报告」导出 JSON，打印功能只输出当前页。
+- 按 ⌘ K 或 Ctrl K 搜索。选择股票后可切换「诊断依据」「研究判断」「季度财报」「评分拆解」「资金与公告」「新闻情绪」。按「查来源」看采用值、冲突、失败、公开接口、时间和回执。按「报告」导出 JSON，打印功能只输出当前页。
 - 「月末财报」「模拟建仓」「持仓体检」沿用 [V1 月报](DIAGNOSIS_DEMO.md) 的价格与日期。历史 C、R6、宏观和资金对照有独立账本，不能用来证明本页双评分的收益。新规则尚未做独立样本验证。
 
 ## 从公开数据构建
@@ -21,22 +23,24 @@ uv run --locked --no-dev ashare-decision diagnose build --sample
 需要 Python 3.12 以上和 uv。按[真实观察版准备步骤](DIAGNOSIS_DEMO.md#构建真实观察版)生成同一月末的 `QUALITY_SHA` 和 `TAPE_SHA`。月报从[公开清单](DAILY_DATA_INTAKE.md#monthly-and-single-stock-research)、[年报估值](MONTHLY_VALUATION.md#public-annual)和[三年质量](FINANCIAL_QUALITY.md)生成，无需 CSMAR。首次构建或完整回放需要本机研究仓库及其上游证据。仅有股票代码的 CSV 无法替代它们。
 
 ```bash
-uv sync --locked --extra postgres --extra lakehouse --extra api --extra quotes
+uv sync --locked --extra postgres --extra lakehouse --extra api --extra quotes --extra events
 uv run --no-sync ashare-decision diagnose market --allow-network
 ```
 
 读取最后一行的 `panel` 作为 `PANEL_SHA`。默认以上海时间 15 点 30 分为日界。在此之前向前取一天，再用深交所与 BaoStock 一致的日历确认最近收盘日。也可传入 `--through YYYY-MM-DD` 指定已经结束的日期，或用 `--previous "$PANEL_SHA"` 复用此前核验过的同日历史日线。日期和收盘价都由接口返回，禁止用本机时间冒充行情时间。
 
 ```bash
-uv run --no-sync ashare-decision diagnose collect 000651.SZ "$PANEL_SHA" --allow-network
+uv run --no-sync ashare-decision diagnose collect 002236.SZ "$PANEL_SHA" --allow-network
+uv run --no-sync ashare-decision diagnose filings "$PANEL_SHA" --allow-network
+uv run --no-sync ashare-decision diagnose financing "$PANEL_SHA" --allow-network
 ```
 
-将最终结果的 `detail.sha` 记作 `DETAIL_SHA`。这步可选。希望离线包带多只逐股核对记录时，对同一面板分别采集，构建时重复提供 `--detail`。每只股票限一份。若只准备联网查询，可以省略所有 `--detail`。
+将三步最终结果中的 `detail.sha`、`quarterly`、`funding` 分别记作 `DETAIL_SHA`、`QUARTERLY_SHA`、`FUNDING_SHA`。基础包可省略这些输入，独立五问建议附上季度财报。希望离线包带多只逐股核对记录时，对同一面板分别采集，构建时重复提供 `--detail`。每只股票限一份。若只准备联网查询，可以省略所有 `--detail`。
 
 ```bash
 uv run --no-sync ashare-decision diagnose build \
   --quality "$QUALITY_SHA" --tape "$TAPE_SHA" --panel "$PANEL_SHA" \
-  --detail "$DETAIL_SHA"
+  --detail "$DETAIL_SHA" --quarterly "$QUARTERLY_SHA" --funding "$FUNDING_SHA"
 ```
 
 输出 `html`、`receipt` 和 `bundle`。保存 `bundle` 作为 `BUNDLE_SHA`。可选的 `--flow` 和 `--caps` 仅载入历史复盘，后者需要前者。省略 `--tape` 仍可按股票代码查询，不能交叉核实名称时会暂停判断。所有 SHA 均指向本机内容寻址的档案，真实数据不随代码分发。
@@ -53,8 +57,25 @@ uv run --no-sync ashare-decision diagnose serve "$BUNDLE_SHA" --port 0 --allow-n
 
 - 去掉 `--allow-network` 时只提供离线内容。联网版只监听 `127.0.0.1`，独立于 [P11 只读接口](LOCAL_RESEARCH_INTERFACE.md)。只有本机同源页面带临时会话标识的请求才能查询样本内代码。输入搜索文本不会发送请求。外部行情接口会收到所需的代码、日期等查询参数，持仓和自选不参与采集。
 - 同一服务内，最多同时核对两只股票。重复请求共享正在进行的采集。可用回执缓存 15 分钟，「重新核对」可获取新回执。页面关闭后已经启动的采集可继续到完成，服务退出后内存缓存消失。使用随机端口会改变浏览器来源，跨次启动需保留自选时可改用固定端口。
-- 跨过下一自然日的收盘截止时间，旧页面只作回顾。重启联网版尝试刷新交易日历、日行情和利率。实际交易日变化后清空旧的逐股判断，须重新查询。更新失败会退回有日期的存档。刷新使用原月末清单，**不自动换月或获取新一期财报**。超过 31 日须重新准备月报。休市日可能要求重新核验日历。
+- 单独使用 `serve --allow-network` 只更新旧月末范围的收盘面板。如需自动换月、更新季度财报、融资明细和记录运行结果，请启用下方的 `--daily` 模式。
 - 通信失败、冲突和资料不足是三个不同状态。连接失败时页面标记已存档内容并停用当轮报告导出。数据源局部失败会生成可回放的部分结果。不同来源的争议字段会列明并暂停通过。采集日志的 `PREVIEW` 只包含成功的临时观察，失败记录标为 `FAILED`。若市场评分暂停，首页与单股页分别列出中债缺失日期、正市盈率样本不足或行情覆盖问题。
+
+### 自动换月、更新和回退
+
+```bash
+uv run --no-sync ashare-decision diagnose update "$BUNDLE_SHA"
+uv run --no-sync ashare-decision diagnose update "$BUNDLE_SHA" --allow-network --review-count 5 --watch 002236.SZ
+uv run --no-sync ashare-decision diagnose history "$BUNDLE_SHA"
+uv run --no-sync ashare-decision diagnose serve "$BUNDLE_SHA" --daily --allow-network --review-count 5 --watch 002236.SZ --port 0 --open-browser
+```
+
+第一行只列计划。保留同一个初始 `BUNDLE_SHA` 查阅这一组的成功与失败记录。已完成日没有证据变化时复用原档。`--watch` 可省略，表示额外核对一只股票。`--review-count` 为 0 到 25，控制新一轮优先核对的数量。`--through YYYY-MM-DD` 只接受已完成的日期，历史重建不回填最新标题。`--force` 重新核对财务和融资，市场证据失败时也重新请求。所有这些操作都不调用模型。
+
+- `--daily` 在启动和跨过时间边界后再次打开或刷新本机页面时执行。没有常驻轮询或计划任务。关闭服务就停止联网。若更新失败，保留带日期和错误阶段的原包，打开本机首页可再试。
+- 收盘检查按上海时间 15:30 执行。数据时点由日历与提供方共同确定。换月在自然月完整结束后核对月末交易日，重新采集主板清单、年度估值、三年质量和行情底稿。1 至 4 月按前年年报，5 至 12 月按上年年报。单份底稿用同一年度。超过 31 天不开放研究入围。
+- 同时采集季度报表和融资补充。报表仅用公告和供应商更新日期早于行情日的合格记录。当前报告季重查，旧比较期最多复用 7 天。季度滚动采用上年全年加本期累计、减上年同期。年报直接使用全年。余额类字段取期末，负或零分母不报倍数。缺报与冲突保持可见。
+- 融资净买入取上一交易日为止五天的买入减偿还，留存供应商日表和交易所可比点，不补到大单净额。两个市场的公开精度不同。交易所可比点冲突时隔离。利率接口失败时仅可复用来源与定盘日完全相同、数值无矛盾的已核实记录，同时保留失败时间。
+- 诊断日变化会清空旧的逐股行情、标题、文档与模型判断，旧包和历史记录仍可离线回放。只有跨月、行情覆盖及新档完整复核通过后才切换。月度状态和研究仓库需要本机 PostgreSQL，不需要 CSMAR 授权。
 
 ## 本月精选和当日观察
 
@@ -84,13 +105,48 @@ uv run --no-sync ashare-decision diagnose context 002236.SZ "$BUNDLE_SHA" --allo
 uv run --no-sync ashare-decision diagnose sentiment 002236.SZ "$BUNDLE_SHA" "$CONTEXT_SHA"
 ```
 
-第二行只预览发送范围。先确认有权提交所列标题并接受 [DeepSeek 计费](https://api-docs.deepseek.com/quick_start/pricing/)，才使用界面确认按钮或同时添加 `--allow-paid-call --allow-source-transmission`。成功后可给原构建命令追加 `--sentiment "$SENTIMENT_SHA"`，其值来自结果中的 `sha`。标题内容、公告证据或请求定义变化后，需要重新审阅。命令行每次明确授权均会发起一次请求。网页在同一服务内复用相同标题批次的结果。
+第二行展示旧版标题分析预览，不调用外部模型。新版事件研究使用下方的 `agent` 命令。
 
-模型固定为 `deepseek-flash`，输出上限 1,600 tokens，约束 JSON、原文片段、事件编号和方向标签。只发送证券名称、代码、公开标题、类别、时间和编号。拒绝空响应、注入字段、找不到的引文和不合法事件关系。网络超时不自动重试。模型返回仅做研究展示，无法证明语义正确。
+## 保存判断和核对公告
+
+进入本机联网版的「研究判断」，先看五问及反面证据。原始量化指标与独立风险结论分别保存。正常完成在线逐股复核后会在本机留下一份判断，也可手动保存。打开「历史判断」查看同一证券最近 30 条，完整记录可用命令行查询。
+
+**核对公告原件。** 当季财报或新闻中存在可定位的公告时，点击「核对公告原件」。只查询巨潮资讯索引及指定域名的公开 PDF。不向模型发送原文。最多一份定期报告、三份公告，两个下载工作线程，单份上限 16 MiB。按日期、标题、证券代码和页码定位。当前只检查可识别的年初累计营收、归母净利润、经营现金流、扣非增速、合并范围提示及特定担保措辞。解析缺失与数值不一致会分开显示。正文是图片、格式不支持、超出长度或身份不匹配时请直接看原件。
+
+**用 DeepSeek 研究事件。** 只有实际点击并确认后才会发出请求。预览列出最多 8 条标题的名称、代码、编号、时间、类别、媒体、来源，以及最多 5 项可用非零变化指标。不会上传 PDF、链接、本地文件、私有请求地址、持仓和自选。投研、量化、风险、决策四个逻辑模块共用一次 JSON 请求。模型只做事件归并、证据选择和解释，不能给分或改仓。`deepseek-flash` 输出上限 3,600 tokens，接受[按账户计费](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)后再使用。浏览器预览与服务端拟发送内容的摘要必须相同。
+
+- 预览、保存、切换股票、搜索、刷新和回放均不会自动付费。相同内容在成功后复用。成功取得本机凭据后、网络发送前原子登记。读取凭据失败不会发出模型请求。网络传输中断、返回不合规或强制关闭时，不自动重发。模型输出缺少合法引文，或擅自增加字段、权重、交易建议时整批作废。
+- 旧版有效标题分类可以生成标为「本地复核」的事件清单。它与新版模型回执分开，不能参加新版对照。语气积极不等于新订单，担保上限不等于损失。没有事前预期、金额和履约证据就明确保留未知。
+- 核对事件会显示实际用到的引文。单一平台的转载不能算独立的第二份确认。财务与市场指标只描述背景，不能把它们归因于一条新闻。风险否决优先，其次是数据不足和等待条件。
+
+下例中选择的股票必须存在于该份快照且已附有效 `context`。可以先按上文运行 `diagnose context`，再把回执附到构建命令。命令行以 `symbol bundle` 顺序传入。`documents` 默认只显示本机拟核对清单。`agent` 默认仅展示拟发送的范围并保存一份本地判断，可能复用已有的匹配模型回执。
+
+```bash
+uv run --no-sync ashare-decision diagnose documents 002236.SZ "$BUNDLE_SHA"
+uv run --no-sync ashare-decision diagnose documents 002236.SZ "$BUNDLE_SHA" --allow-network
+uv run --no-sync ashare-decision diagnose agent 002236.SZ "$BUNDLE_SHA"
+uv run --no-sync ashare-decision diagnose agent-history --symbol 002236.SZ
+uv run --no-sync ashare-decision diagnose agent-history --receipt "$OPINION_SHA"
+```
+
+将 `documents` 最终输出中的 `documents` 作为 `--document` 参数追加到原构建命令。若选择命令行付费研究，先预览，再在同一 `agent` 命令中同时添加 `--allow-paid-call --allow-source-transmission`。任选其一会被拒绝。成功的 `evidence.sha` 可用于 `diagnose build --agent`，`history.sha` 是独立判断的回执。诊断必须固定相同的标题、财报变化和市场输入。旧版 `sentiment` 只负责标题分类，单独授权且输出上限 1,600 tokens，不需要为新版研究再运行它。
+
+### 新闻效果怎样对照
+
+```bash
+uv run --no-sync ashare-decision diagnose agent-audit --panel "$LATER_PANEL_SHA" --as-of "$AS_OF_ISO"
+uv run --no-sync ashare-decision diagnose agent-audit --receipt "$COMPARISON_SHA"
+```
+
+`LATER_PANEL_SHA` 指向晚于判断的行情面板。`AS_OF_ISO` 是带时区的实际复核时间，不能早于行情回执取得时刻或晚于当前时间。程序只看届时已保存的记录，返回 `sha` 可用于离线重放。每个有效模型回执须通过原包和引文回放。只比较同一行情日、同一上海保存日、行业与原始及复核状态相同的公司。两者价值和择时下界各差不超过 5 分。按距离最近且不重复使用的规则配对，配对过程不看未来涨跌。
+
+从实际保存后下一个完整交易日收盘起观察 3、5、10、20 个交易日，计算方向较高一侧与两股等权的收益差，先按日再跨日平均。窗口外、未成熟和行情不完整的样本单列。面板仅覆盖最近 61 个交易日，需要选取覆盖所需日期的归档面板。没有可比结果时差值为 `null`。目前只看供应商日涨跌幅，样本选择、重叠区间、停牌、成本和成交条件仍需独立验证。任何结果都不能触发自动赋权。
+
+### 本机凭据
 
 密钥按环境变量、仓库根目录的私有 `.env.local`（权限 0600）、macOS 登录钥匙串的顺序查找。钥匙串服务名为 `cn.local.ashare-diagnosis.deepseek`，账户名为 `DEEPSEEK_API_KEY`。允许系统访问后才会读取。前端无密钥输入框，密钥不写入 HTML、JSON、Git 或命令行参数。原 P10 文档提取仍使用独立的明确授权入口。
 
-macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.command)。它使用 Xcode 命令行工具编译[本机窗口](../scripts/macos/diagnosis_key.m)，只在本机钥匙串中新增或经确认替换这项密码。可以加 `--status` 仅检查是否配置。保存不验证余额。随后在联网版选择一只股票，打开「新闻情绪」，检查发送清单并确认一次。系统询问时点「允许」授权本次读取。拒绝或超时不会发送模型请求，密钥仍保留在钥匙串中。
+macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.command)。它使用 Xcode 命令行工具编译[本机窗口](../scripts/macos/diagnosis_key.m)，只在本机钥匙串中新增或经确认替换这项密码。可以加 `--status` 仅检查是否配置。保存不验证余额。随后在联网版选择一只股票，打开「研究判断」，点击「用 DeepSeek 研究事件」，检查发送清单并确认一次。系统询问时点「允许」授权本次读取。拒绝或超时不会发送模型请求，密钥仍保留在钥匙串中。
 
 ## 一次诊断怎样产生
 
@@ -103,6 +159,9 @@ macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.
 | 判断 | 双评分、信息覆盖、否决和等待项 | `features/entry_conditions.py` |
 | 观察名单和图表 | 冻结月榜、日榜及前期枢轴 | `features/diagnosis_focus.py`、`features/diagnosis_candles.py` |
 | 新闻与证据 | 标题时钟、去重、结构和引文校验 | `features/diagnosis_headlines.py`、`features/headline_sentiment.py`、`orchestration/diagnosis_sentiment.py` |
+| 滚动资料 | 换月、季度报表、前五交易日的融资核对 | `orchestration/diagnosis_daily.py`、`features/quarterly.py`、`orchestration/diagnosis_funding.py` |
+| 事件与影响 | 受限字段、依据、反面假设与文档观察 | `features/event_research.py`、`features/document_checks.py`、`orchestration/diagnosis_agent.py` |
+| 独立复核 | 五问、确定性风险、判断历史与前瞻配对 | `features/agent_diagnosis.py`、`reporting/diagnosis_opinions.py`、`features/event_comparison.py` |
 | 归档与入口 | HTML、JSON、命令行和本机查询 | `reporting/diagnosis_center.py`、`interfaces/diagnosis_commands.py`、`interfaces/diagnosis_service.py` |
 
 市场采集总预算 210 秒，日历按月双源核对，其他任务至多三路并行。东方财富日行情为单一面板来源，BaoStock 补充简称与交易状态。查询一只股票时，按原 [逐股研究](DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) 口径并发发起 11 项核对，另查 2 个指定日期的交易所融资余额，共用 15 秒采集时限。有效响应按行情、估值、利率、订单、融资和公告分组预览。正式结果按既定来源优先级和容差选值，成交历史使用 BaoStock 未复权口径。行情冲突字段隔离，明细和市场面板还会交叉核对收盘、市值、PE、PB 和中国十年期国债收益率。
@@ -119,7 +178,7 @@ macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.
 | 宏观与市场 | 择时 25 份。20 日与 60 日宽度分别占市场分的 40% 与 30%。正 PE 中位数倒数减中债十年期达到 2 个百分点、该利率不高于五个交易日前各得 15 分。美债用前一 A 股交易日对应的当地值，仅作背景 |
 | 技术趋势 | 择时 30 份。收盘和 MA5 各自不低于 MA20、MA20 高于五日前、收盘不低于 MA60、近五日涨幅为正，每项 20 分。用 60 个日涨跌幅连乘，基期为 100。RSI 取最近 14 个变动的上涨量占绝对变动量之比，走势不作为复权成交价格 |
 | 资金行为 | 择时 20 份。五日上涨日成交额占比占 8 份，平盘计半。前一交易日相对四个交易日前的融资余额变化占 6 份，五日大单类净额除以同期成交额占 6 份。后两项分别将正负 5%、正负 10% 线性映射至 100 和 0 分并截断 |
-| 事件与情绪 | 市场涨跌扩散和资金行为提供交易情绪背景。巨潮七日公告索引只做标题风险词筛查，触发即暂停核对原文。索引为空与请求失败分开显示。可选 DeepSeek 标题分类单独展示，权重为零 |
+| 事件与情绪 | 市场涨跌扩散和资金行为提供交易情绪背景。巨潮七日公告索引只做标题风险词筛查，触发即暂停核对原文。索引为空与请求失败分开显示。可选 DeepSeek 事件分析与标题分类独立展示，二者的评分权重均为零 |
 
 同行可比样本至少 10 家，行业分位需至少 3 个行业，宽度要求连续走势覆盖至少 80% 且至少 10 家。择时共 90 份，按比例折算为百分制。缺失项计算理论上下限，已知权重不足 84 份时暂停判断。例如缺少 6 份订单数据，其他项共贡献 54 份，则区间为 60.0 到 66.7。按下界 60.0 判断，区间不代表概率。
 
@@ -129,6 +188,7 @@ macOS 用户可双击 [设置密钥窗口](../scripts/macos/setup_diagnosis_key.
 2. 不适用普通企业口径的行业另评。关键证据缺失、少于两家来源支持收盘、公告未核或风险词命中、跨源冲突、月报过期时暂停。单项缺失仍可展示已知部分。
 3. 月末和诊断日的 C 组条件均须满足。价值达到 70 分、择时下界达到 65 分、市场达到 40 分、趋势至少三项且收盘和 MA5 均不低于 MA20，才继续检查过热与异常波动。
 4. 收盘高于 MA20 超过 10%、RSI 达 80、单日绝对涨跌达 9.8% 均需等待。全部条件通过仅进入模拟候选。系统不生成目标仓位、订单或预期收益。
+5. 「研究判断」在上面四步之后独立复核。最新归母权益非正会否决，季报不完整、公告累计金额不符或融资对账冲突会暂停，近十二个月经营现金流为负或归母利润非正会将模拟候选降为等待。新闻模型无法解除这些限制。
 
 ## 离线复核
 

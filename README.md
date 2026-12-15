@@ -8,7 +8,7 @@
 
 | 从这里开始 | 入口 |
 |---|---|
-| 查一只股票 | [V1.3 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、支撑压力、双评分、可选新闻情绪和来源回放 |
+| 查一只股票 | [V1.5 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、季度财报、独立五问、公告核验与可选 DeepSeek 事件研究 |
 | 看月末组合 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
 | 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
@@ -19,7 +19,7 @@
 
 ### 直接体验单股诊断
 
-运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、价格图、七项诊断、评分拆解、自选和报告导出。体验版不需要密钥。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
+运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、价格图、七项诊断、评分拆解、自选和报告导出。体验版不需要密钥。搜索 `DEMO001` 可看虚构的季度财报、事件与反面证据，切到「研究判断」查看五问。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
 
 ```bash
 uv run --locked --no-dev ashare-decision diagnose build --sample
@@ -186,6 +186,12 @@ TRD_Dalyr.csv → 分块核对代码和市场 → PostgreSQL 整文件登记、�
 | [公告匹配](docs/DAILY_DATA_INTAKE.md#matched-official-announcements) · [原始财报](docs/DAILY_DATA_INTAKE.md#public-financial-table-source-evidence) | 对照 CSMAR 编号、巨潮查询和 PDF 哈希。原始文件、归档时间、复核记录及规范财务指标分别登记。银行样本的两份原表对应六条指标，不能据此认定更正覆盖完整。 |
 
 先用 `intake inspect-scope` 按证券核查缺口。它不改变水位或生成日报。`intake prepare` 要求 P3 的十一项来源和可复核的预期证券集，缺项时输出停止报告。证券主表另有[观测覆盖截止日](docs/DAILY_DATA_INTAKE.md#source-observed-security-master-history)，重新发布不能延长覆盖。
+
+### 独立复核和历史验证
+
+- 收盘研究沿用 C 组和原双评分。更新时按月切换底稿，季度报表与五日融资明细分别归档。公开链路不依赖 CSMAR。
+- 量化计算、事件研究、风险审查、决策解释共用一份证据。定期报告和公告在本机解析。DeepSeek 的可选事件请求需单独确认公开字段和计费，不能调整分数、权重或下单。
+- `diagnose update` 默认只预览，`diagnose history` 和 `diagnose agent-history` 可查历史。`diagnose agent-audit` 只对已保存的有效事件按实际可见时间做向前配对。无匹配或未成熟时留空。详见[操作与边界](docs/SINGLE_STOCK_DIAGNOSIS.md)。
 
 ### 诊股数据扩展顺序
 
