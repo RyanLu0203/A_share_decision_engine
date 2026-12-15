@@ -118,3 +118,105 @@ def table_checks(raw_pages: tuple[str, ...], amounts: Row) -> Row | None:
         )
         return dict(matches=matches, scopeNote=note, adjusted=adjusted)
     return None
+
+
+def _annual_units(context: str, year: int) -> str | None:
+    # The intervening balance-sheet block in some summaries shares the currency.
+    units = re.findall(
+        rf"单位:(元|千元|万元)(?=$|币种:人民币$|项目|{year}年末|"
+        rf"[\u3400-\u9fffA-Za-z0-9()]{{2,60}}股份有限公司{year}年年度报告摘要)",
+        context,
+    )
+    if (
+        len(units) != context.count("单位:")
+        or len(units) > 1
+        or (
+            "币种:" in context
+            and (not context.endswith("币种:人民币") or context.count("币种:") != 1)
+        )
+    ):
+        return None
+    return units[0] if units else ""
+
+
+# Some PDF tables wrap the last decimal digit of *all three* yuan columns.
+# Only rejoin that exact layout, retaining the growth cell and every boundary.
+_WRAPPED = r"-?[0-9]{1,3}(?:,[0-9]{3}){1,5}\.[0-9]\n[0-9]"
+_SPLIT_ROW = re.compile(
+    rf"(?m)^{_LABELS['revenue']} ({_WRAPPED})\n({_WRAPPED}) (-?[0-9.]+) ({_WRAPPED})$"
+)
+
+
+def _unwrap_revenue(match: re.Match[str]) -> str:
+    return "营业收入 " + " ".join(part.replace("\n", "") for part in match.groups())
+
+
+def annual_checks(raw_pages: tuple[str, ...], quarter: Row) -> Row:
+    """An official annual summary has three year columns, never a quarter/YTD pair."""
+    result: Row = dict(matches={}, adjusted=None, scopeNote=None)
+    amounts = quarter["points"][0]["amounts"]
+    year = int(quarter["period"][:4])
+    pages = [
+        unicodedata.normalize("NFKC", p).replace("−", "-").replace("\r\n", "\n") for p in raw_pages
+    ]
+    text = ["".join(p.split()) for p in pages]
+    header = re.compile(
+        rf"{year}年{year - 1}年本年比上年增减(\(%\))?{year - 2}年"
+        r"((?:调整后调整前){0,2})(?=营业收入|总资产)"
+    )
+    found = [(index, m) for index, t in enumerate(text) for m in header.finditer(t)]
+    if len(found) != 1:
+        return result
+    page, match = found[0]
+    preceding = "".join(text[max(0, page - 1) : page]) + text[page][: match.start()]
+    _, key, context = preceding[-500:].rpartition("主要会计数据和财务指标")
+    if not key:
+        return result
+    unit = _annual_units(context, year)
+    if unit is None:
+        return result
+    # From this exact header up to the EPS or quarterly breakdown, at most two pages.
+    rows = []
+    for idx in range(page, min(page + 2, len(pages))):
+        raw = pages[idx]
+        if idx == page:
+            start = re.search(r"\s*".join(re.escape(ch) for ch in match[0]), raw)
+            if start is None:
+                return result
+            raw = raw[start.end() :]
+        content, *end = re.split(
+            r"基本每股收益|加权平均净资产收益率|分季度|第一季度|单位\s*:|币种\s*:", raw, maxsplit=1
+        )
+        if match[1] and not match[2] and unit == "元":
+            content = _SPLIT_ROW.sub(_unwrap_revenue, content)
+        rows.append((idx + 1, content))
+        if end:
+            break
+    splits = match[2].count("调整后调整前")
+    for field, label in _LABELS.items():
+        if field == "adjusted" or amounts.get(field) is None:
+            continue
+        rx = re.compile(r"(?m)^[ \t]*" + r"\s*".join(label) + r"\s*(\(元\))?\s+([^\r\n]{1,220})$")
+        candidates = [(n, m) for n, s in rows for m in rx.finditer(s)]
+        if len(candidates) != 1:
+            continue
+        n, values = candidates[0]
+        tokens = values[2].split()
+        if (
+            len(tokens) != 4 + splits
+            or (not unit and not values[1])
+            or (values[1] and unit and unit != "元")
+        ):
+            continue
+        growth = tokens.pop(2 + min(1, splits))
+        if growth != "不适用" and (
+            growth.endswith("%") == bool(match[1]) or not _RATE.fullmatch(growth.removesuffix("%"))
+        ):
+            continue
+        if not all(_AMOUNT.fullmatch(cell) for cell in tokens):
+            continue
+        actual = Decimal(tokens[0].replace(",", "")) * _SCALE[unit or "元"]
+        result["matches"][field] = dict(
+            page=n, amount=format(actual, "f"), match=actual == Decimal(amounts[field])
+        )
+    return result

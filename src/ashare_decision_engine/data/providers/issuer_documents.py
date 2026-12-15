@@ -8,6 +8,7 @@ from datetime import date
 from time import monotonic
 
 from ashare_decision_engine.data.providers.public_disclosures import (
+    fetch_annual_index,
     fetch_disclosures,
     validate_disclosures,
 )
@@ -29,10 +30,19 @@ def report_titles(period: str) -> tuple[str, ...]:
     return tuple(f"{end.year}年{x}" for x in endings[end.month])
 
 
-def report_prefix(title: str, period: str) -> str | None:
+def summary_titles(period: str) -> tuple[str, ...]:
+    end = date.fromisoformat(period)
+    if (end.month, end.day) != (12, 31):
+        raise ValueError("annual summary requires a December year end")
+    return tuple(f"{end.year}{suffix}报告摘要" for suffix in ("年年度", "年度"))
+
+
+def report_prefix(title: str, period: str, *, summary: bool = False) -> str | None:
     """Identify a possible issuer prefix. The PDF must independently confirm it."""
     compact = "".join(unicodedata.normalize("NFKC", title).split())
-    for ending in report_titles(period):
+    if summary:
+        compact = compact.replace("报告_摘要", "报告摘要")
+    for ending in summary_titles(period) if summary else report_titles(period):
         if not compact.endswith(ending):
             continue
         if compact == ending:
@@ -50,13 +60,18 @@ def report_prefix(title: str, period: str) -> str | None:
 
 def locate(symbol: str, period: str, day: str) -> dict[str, str]:
     disclosed = date.fromisoformat(day)
-    data = fetch_disclosures(symbol, disclosed)
+    if disclosed <= date.fromisoformat(period):
+        raise ValueError("filing day must follow period end")
+    annual = period.endswith("-12-31")
+    data = (fetch_annual_index if annual else fetch_disclosures)(symbol, disclosed)
     rows = validate_disclosures(data, disclosed)
     selected = [
-        r for r in rows if r["day"] == day and report_prefix(r["title"], period) is not None
+        r
+        for r in rows
+        if r["day"] == day and report_prefix(r["title"], period, summary=annual) is not None
     ]
     if len(selected) != 1:
-        raise ValueError("unique quarterly document not located")
+        raise ValueError("unique reporting document not located")
     return selected[0]
 
 

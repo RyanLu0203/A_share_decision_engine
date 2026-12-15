@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import httpx
 
 ENDPOINTS = {"cninfo": "https://www.cninfo.com.cn/new/hisAnnouncement/query"}
+ANNUAL_CATEGORY = "category_ndbg_szsh"
 IDENTITY_URL = "https://www.cninfo.com.cn/new/information/topSearch/query"
 _FILES = "https://static.cninfo.com.cn/"
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -157,7 +158,16 @@ def validate_disclosures(values: dict[str, str], day: date) -> list[dict[str, st
 
 
 def fetch_disclosures(symbol: str, trade_date: date) -> dict[str, str]:
-    """Look up the exact A-share issuer, then read only one bounded metadata page."""
+    """Complete seven-day index for news and headline screening."""
+    return _disclosures(symbol, trade_date, annual=False)
+
+
+def fetch_annual_index(symbol: str, day: date) -> dict[str, str]:
+    """One filing date and annual category. Never use this subset for risk screening."""
+    return _disclosures(symbol, day, annual=True)
+
+
+def _disclosures(symbol: str, trade_date: date, *, annual: bool) -> dict[str, str]:
     import httpx
 
     began = datetime.now(_SHANGHAI)
@@ -182,10 +192,10 @@ def fetch_disclosures(symbol: str, trade_date: date) -> dict[str, str]:
             "column": "sse" if symbol.endswith(".SH") else "szse",
             "tabName": "fulltext",
             "stock": f"{code},{issuer}",
-            "seDate": f"{trade_date - _WINDOW}~{trade_date}",
+            "seDate": f"{trade_date if annual else trade_date - _WINDOW}~{trade_date}",
             "searchkey": "",
             "secid": "",
-            "category": "",
+            "category": ANNUAL_CATEGORY if annual else "",
             "trade": "",
             "sortName": "",
             "sortType": "",
@@ -193,6 +203,8 @@ def fetch_disclosures(symbol: str, trade_date: date) -> dict[str, str]:
         }
         payload = _post(client, ENDPOINTS["cninfo"], form, 1048576)
     rows = validate_disclosure_rows(_index(payload, code, issuer), trade_date)
+    if annual and any(r["day"] != trade_date.isoformat() for r in rows):
+        raise ValueError("annual index returned a different filing date")
     # A date-only record is incomplete until that Shanghai calendar day ends.
     complete = [row for row in rows if row["day"] < began.date().isoformat()]
     return {"disclosures": _canonical(complete)}

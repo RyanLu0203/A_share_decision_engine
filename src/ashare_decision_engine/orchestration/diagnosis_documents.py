@@ -8,7 +8,10 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from ashare_decision_engine.data.providers import issuer_documents as source
-from ashare_decision_engine.data.providers.public_disclosures import validate_disclosure_rows
+from ashare_decision_engine.data.providers.public_disclosures import (
+    ANNUAL_CATEGORY,
+    validate_disclosure_rows,
+)
 from ashare_decision_engine.features.document_checks import inspect
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.features.related_party_sales import related_sales
@@ -27,6 +30,7 @@ VERSION = "issuer-checks.v3"
 GROUP = "diagnosis-documents"
 PDF = "diagnosis-public-pdf"
 INDEX = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
+SUMMARY = "cninfo-annual-summary.v1"
 
 
 def _supplement(plan: Row, news: Row, detail: Row) -> None:
@@ -82,6 +86,19 @@ def _plan(symbol: str, news: Row, quarter: Row | None, detail: Row | None = None
     return plan
 
 
+def _check_summary(record: Row, job: Row, current: bool) -> None:
+    if "reportKind" not in record and "category" not in record:
+        return  # Earlier receipts contain the full report, even at year end.
+    if (
+        not current
+        or record.get("reportKind") != SUMMARY
+        or record.get("category") != ANNUAL_CATEGORY
+        or not job.get("period", "").endswith("-12-31")
+        or job["day"] <= job["period"]
+    ):
+        raise ValueError("wrong annual report index")
+
+
 def _extract(
     record: Row,
     job: Row,
@@ -96,10 +113,16 @@ def _extract(
 
     source.check_url(record["url"], job["day"])
     report = "period" in job
-    titles = source.report_titles(job["period"]) if report else (job["title"],)
+    summary = record.get("reportKind") == SUMMARY
+    if report:
+        titles = (
+            source.summary_titles(job["period"]) if summary else source.report_titles(job["period"])
+        )
+    else:
+        titles = (job["title"],)
     prefix: str | None = ""
     if report and not legacy:
-        prefix = source.report_prefix(record["title"], job["period"])
+        prefix = source.report_prefix(record["title"], job["period"], summary=summary)
     elif "".join(record["title"].split()) not in {"".join(t.split()) for t in titles}:
         prefix = None
     if (
@@ -117,6 +140,7 @@ def _extract(
         quarter=quarter if report else None,
         issuer_prefix=prefix,
         legacy=legacy,
+        annual=summary,
     )
     if not report and not legacy and tables:
         sales = related_sales(pages, record["title"], record["day"])
@@ -128,6 +152,8 @@ def _extract(
 def _one(reports: Path, job: str, spec: Row, news: Row, quarter: Row | None) -> Row:
     result: Row = dict(job=job, day=spec["day"], started=datetime.now(UTC).isoformat(), error=None)
     stage = "INDEX"
+    if job == "report" and spec["period"].endswith("-12-31"):
+        result.update(reportKind=SUMMARY, category=ANNUAL_CATEGORY)
     try:
         row = (
             source.locate(news["symbol"], spec["period"], spec["day"]) if job == "report" else spec
@@ -224,6 +250,7 @@ def load(
             <= end
         ):
             raise ValueError("invalid document observation")
+        _check_summary(item, job, record["version"] == VERSION)
         if "url" in item:
             source.check_url(item["url"], item["day"])
             if item["job"] != "report" and (

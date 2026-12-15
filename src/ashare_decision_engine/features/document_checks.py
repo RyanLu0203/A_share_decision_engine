@@ -8,7 +8,7 @@ import unicodedata
 from decimal import Decimal
 from typing import Any
 
-from ashare_decision_engine.features.quarterly_document import table_checks
+from ashare_decision_engine.features.quarterly_document import annual_checks, table_checks
 
 type Row = dict[str, Any]
 
@@ -138,22 +138,31 @@ def inspect(
     quarter: Row | None,
     issuer_prefix: str = "",
     legacy: bool = False,
+    annual: bool = False,
 ) -> Row:
     if not pages or len(pages) > 100 or sum(map(len, pages)) > 250_000:
         raise ValueError("unsupported page count or document length")
     content = [_clean(x) for x in pages]
     cover = content[0][:1400]
+    first = pages[0]
+    if annual:
+        if legacy or not quarter or not quarter["period"].endswith("-12-31"):
+            raise ValueError("annual filing period mismatch")
+        cover = cover.replace("公司代码:", "证券代码:")
+        first = first.replace("公司简称", "证券简称")
     codes = set(re.findall(r"(?:证券|股票)代码:([0-9]{6})(?!\d)", cover))
     linked = (
         any(_clean(t) in cover for t in titles)
         if legacy
         else _title_matches(
-            pages[0], cover, titles, news.get("name", ""), issuer_prefix, quarter is None
+            first, cover, titles, news.get("name", ""), issuer_prefix, quarter is None
         )
     )
     if codes != {symbol[:6]} or not linked:
         raise ValueError("issuer or title does not match the original index")
     if quarter is not None:
+        if annual:
+            return annual_checks(pages, quarter)
         if not legacy:
             checks = table_checks(pages, quarter["points"][0]["amounts"])
             if checks is not None:

@@ -201,3 +201,20 @@ def test_reject_tampered_index_offline(records: object) -> None:
 def test_require_canonical_envelope(payload: dict[str, str]) -> None:
     with pytest.raises(ValueError):
         notices.validate_disclosures(payload, DAY)
+
+
+def test_annual_index_isolated_from_news_and_tied_to_one_day(monkeypatch):
+    forms = _mock(monkeypatch, [ISSUER], _page(_row(DAY.isoformat())))
+    data = notices.fetch_annual_index("000001.SZ", DAY)
+    assert notices.validate_disclosures(data, DAY)[0]["day"] == DAY.isoformat()
+    assert forms[1]["seDate"] == ["2025-01-02~2025-01-02"]
+    assert forms[1]["category"] == ["category_ndbg_szsh"]
+    assert forms[1]["stock"] == ["000001,gssz0000001"]
+    forms = _mock(monkeypatch, [ISSUER], _page(_row()))
+    with pytest.raises(ValueError, match="different filing date"):
+        notices.fetch_annual_index("000001.SZ", DAY)
+    forms = _mock(monkeypatch, [ISSUER], _page(_row()))
+    data = notices.fetch_disclosures("000001.SZ", DAY)
+    assert notices.validate_disclosures(data, DAY) == [ITEM]
+    assert forms[1].get("category") in (None, [""])
+    assert forms[1]["seDate"] == ["2024-12-27~2025-01-02"]
