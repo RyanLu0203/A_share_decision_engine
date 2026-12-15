@@ -71,3 +71,12 @@
 .proofGrid a{color:var(--teal);white-space:nowrap}
 .proofGrid article p{font-size:13px;margin:6px 0}
 @media print{.proofGrid article{break-inside:avoid}}
+.eventComparison{background:#f4f7fa;border:1px solid var(--line);border-radius:10px;padding:16px 19px;margin:0 0 18px;overflow-wrap:anywhere}
+.eventComparison>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin:12px 0}
+.eventComparison b,.eventComparison small,.eventComparison span,.salesProof span{display:block;line-height:1.7}
+.eventComparison b{font-size:15px}
+.eventComparison span,.eventComparison small{color:var(--muted);font-size:12px}
+.eventComparison p{margin:8px 0;font-weight:600;color:var(--teal)}
+.salesProof>div{margin:10px 0;border-top:1px solid var(--line);padding-top:10px;font-size:13px;overflow-wrap:anywhere}
+.salesProof span{font-variant-numeric:tabular-nums}
+@media print{.eventComparison,.salesProof>div{break-inside:avoid}}

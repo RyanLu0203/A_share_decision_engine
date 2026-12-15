@@ -181,6 +181,14 @@ def opinion(
             answers[0] += f"。公告披露同期扣非归母净利润同比 {float(adjusted['yoy']):+.2f}%"
         if facts.get("scopeNote"):
             answers[0] += "。报告提示合并报表范围变化，留意同比口径"
+        if sales := facts.get("relatedSales"):
+            answers[4] += (
+                f"。关联交易公告列有{sales['actualYear']}年前{sales['actualMonths']}个月销售及服务发生额"
+                f"与{sales['estimateYear']}年度预计金额，详见原文第{sales['page']}页"
+            )
+            observations.append(
+                "关联交易按交易对方集团披露，已发生金额未经审计。年度预计额不能确认新增订单或子公司利润"
+            )
         for exposure in facts.get("exposures", []):
             if not exposure["relatedTitles"]:
                 continue

@@ -122,6 +122,7 @@ def _opinion(
             not context
             or documents["symbol"] != symbol
             or documents["fingerprint"] != context["news"]["fingerprint"]
+            or documents.get("indexDetail") not in (None, (detail or {}).get("sha"))
         ):
             raise ValueError("mismatched document scope")
         clocks.append(documents["observed"])
@@ -176,7 +177,11 @@ def save(
 ) -> Row:
     if not documents and context:
         doc = data["center"].get("documents", {}).get(symbol)
-        if doc and doc["fingerprint"] == context["news"]["fingerprint"]:
+        if (
+            doc
+            and doc["fingerprint"] == context["news"]["fingerprint"]
+            and doc.get("indexDetail") in (None, (detail or {}).get("sha"))
+        ):
             documents = doc
     record = _opinion(
         layout,
@@ -223,6 +228,7 @@ def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
             obj["documents"],
             context["news"],
             center.get("quarterly", {}).get("rows", {}).get(symbol),
+            detail=detail,
         )
     actual = _opinion(
         layout,

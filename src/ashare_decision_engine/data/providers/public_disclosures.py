@@ -106,7 +106,8 @@ def _index(payload: object, code: str, issuer: str) -> list[dict[str, str]]:
     return records
 
 
-def _ordered(records: object, day: date) -> list[dict[str, str]]:
+def validate_disclosure_rows(records: object, day: date) -> list[dict[str, str]]:
+    """Recheck already parsed CNINFO rows, including the seven-day window and URL binding."""
     if type(day) is not date or day < date.min + _WINDOW:
         raise ValueError("invalid CNINFO review date")
     if not isinstance(records, list) or len(records) > _PAGE:
@@ -149,7 +150,7 @@ def validate_disclosures(values: dict[str, str], day: date) -> list[dict[str, st
     text = values["disclosures"]
     if not isinstance(text, str) or len(text) > 65536:
         raise ValueError("invalid CNINFO index size")
-    records = _ordered(json.loads(text, object_pairs_hook=_unique), day)
+    records = validate_disclosure_rows(json.loads(text, object_pairs_hook=_unique), day)
     if text != _canonical(records):
         raise ValueError("noncanonical CNINFO index")
     return records
@@ -191,7 +192,7 @@ def fetch_disclosures(symbol: str, trade_date: date) -> dict[str, str]:
             "isHLtitle": "false",
         }
         payload = _post(client, ENDPOINTS["cninfo"], form, 1048576)
-    rows = _ordered(_index(payload, code, issuer), trade_date)
+    rows = validate_disclosure_rows(_index(payload, code, issuer), trade_date)
     # A date-only record is incomplete until that Shanghai calendar day ends.
     complete = [row for row in rows if row["day"] < began.date().isoformat()]
     return {"disclosures": _canonical(complete)}

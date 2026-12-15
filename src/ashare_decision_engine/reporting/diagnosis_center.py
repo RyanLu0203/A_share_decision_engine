@@ -297,8 +297,6 @@ def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
     if sha256_bytes(render(data)) == expected:
         return True
     # Earlier views must contain the exact recomputed payload inside a known template.
-    if "opinions" in data["center"] or "funding" in data["center"]:
-        return False
     prior = verified(layout.reports / GROUP / f"{expected}.html", expected)
 
     def matches(payload: Row, fingerprint: str) -> bool:
@@ -312,9 +310,14 @@ def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
             prior.count(safe) == 1 and sha256_bytes(prior.replace(safe, b"{{DATA}}")) == fingerprint
         )
 
-    if matches(
-        view_payload(data), "ca33949857a2060e426d17bd509fb92e2af80e629d17ee7b7a5c3d9892a99568"
-    ):
+    # Before supplementary issuer checks, V1.5 displayed the same signed payload with
+    # one earlier script and stylesheet. An unrecognised template is never accepted.
+    view = view_payload(data)
+    if matches(view, "610448fcc459e0972c9f31e8869893f3c061e65694fe725522fba18aaabcab66"):
+        return True
+    if "opinions" in data["center"] or "funding" in data["center"]:
+        return False
+    if matches(view, "ca33949857a2060e426d17bd509fb92e2af80e629d17ee7b7a5c3d9892a99568"):
         return True
     return not data["center"].get("research") and matches(
         data, "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"

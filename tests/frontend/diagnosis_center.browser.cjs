@@ -97,6 +97,22 @@ async function exercise(browser, file) {
     if (sample) {
       assert.match(await find(".agentEvents").innerText(), /虚构/);
       assert.doesNotMatch(await find(".agentEvents").innerText(), /confirm|计费一次/);
+    } else {
+      const counts = await page.evaluate(() => {
+        const c = D.center;
+        const m = c.agents?.[S.id];
+        const old = c.research?.[S.id]?.sentiment;
+        const docs = c.documents?.[S.id]?.sources || [];
+        return [
+          m && old?.result && old.fingerprint === m.fingerprint ? 1 : 0,
+          docs.filter((s) => s.checks?.relatedSales).length,
+        ];
+      });
+      assert.equal(await find(".eventComparison").count(), counts[0]);
+      assert.equal(await find(".salesProof").count(), counts[1]);
+      if (counts[0])
+        assert.match(await find(".eventComparison").innerText(), /标题分类[\s\S]+事件研究/);
+      if (counts[1]) assert.match(await find(".disclosurePDF").innerText(), /未经审计/);
     }
     await fits();
     await click("lensTab", "filing");

@@ -355,7 +355,9 @@ def test_previous_version_keeps_original_replay_behavior(layout, monkeypatch):
     sources(monkeypatch)
     sha = documents.collect(layout.reports, news, q)
     current = read_report(layout.reports, documents.GROUP, sha)
-    assert current["version"] == "issuer-checks.v2"
+    assert current["version"] == "issuer-checks.v3"
+    v2 = save_receipt(layout.reports, documents.GROUP, current | {"version": "issuer-checks.v2"})
+    assert documents.load(layout.reports, v2.stem, news, q)["sources"] == current["sources"]
     previous = save_receipt(
         layout.reports, documents.GROUP, current | {"version": "issuer-checks.v1"}
     )

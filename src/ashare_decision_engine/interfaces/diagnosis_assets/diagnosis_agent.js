@@ -91,20 +91,86 @@ const AgentPanel = (() => {
       ${line("待查风险", g.risks.join("、"))}${line("后续跟踪", g.follow.join("、"))}</dl>
       <div class="caseCitations">${citations}</div></div></details>`;
   }
+  function compareHeadlines(id, m) {
+    const title = Stories.get(id)?.sentiment;
+    if (!title?.result || title.fingerprint !== m.fingerprint) return "";
+    const brief = (counts) =>
+      ["正向", "中性", "负向", "不确定"]
+        .filter((k) => counts[k] > 0)
+        .map((k) => counts[k] + " " + k)
+        .join(" · ");
+    const changed = [];
+    let matched = 0;
+    for (const g of m.groups) {
+      const earlier = title.result.items.filter((x) => g.references.includes(x.id));
+      const first = earlier[0]?.event;
+      if (
+        !first ||
+        earlier.length !== g.references.length ||
+        earlier.some((x) => x.event !== first) ||
+        title.result.items.filter((x) => x.event === first).length !== earlier.length
+      )
+        continue;
+      matched++;
+      const previousLabels = new Set(earlier.map((x) => x.label));
+      const was = previousLabels.size === 1 ? earlier[0].label : "不确定";
+      if (g.label !== was) changed.push(`标题 ${g.references.join("、")}　${was} → ${g.label}`);
+    }
+    const newLabels = labels(id).result;
+    const row = (name, reply, date) =>
+      `<div><span>${name} · ${esc(clock(date).slice(0, 16))}</span><b>${reply.events} 组　${esc(brief(reply.counts))}</b></div>`;
+    const aligned = matched < m.groups.length ? "仅对比成员完全相同的事件组。" : "";
+    return `<aside class="eventComparison"><h3>同一批标题，两次独立分析</h3>
+      <div>${row("标题分类", title.result, title.completed)}${row("事件研究", newLabels, m.completed)}</div>
+      ${changed.map((x) => `<p>${esc(x)}</p>`).join("")}
+      <small>${aligned}事件研究另参考了公开财报和行情指标。两次分析都没有改变分数。</small></aside>`;
+  }
+  function salesTable(table, link) {
+    const wan = (v) =>
+      Number(v).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const actual = table.actualYear + " 年 1–" + table.actualMonths + " 月";
+    const forecast = table.estimateYear + " 年";
+    const lines = table.parties
+      .map(
+        (x) => `<div><strong>${esc(x.party)}</strong>
+      <span>${actual}已发生　${wan(x.actualWan)} 万元</span>
+      <span>${forecast}预计　${wan(x.estimateWan)} 万元</span></div>`,
+      )
+      .join("");
+    return `<p>关联销售及服务 · 不含税　${link(table.page)}</p>
+      <div class="salesProof">${lines}</div>
+      <p>已发生金额未经审计。两列覆盖的期间不同。集团口径的预计额无法确认单笔订单、子公司收入或利润贡献。</p>`;
+  }
   function documents(id) {
     const doc = c.documents?.[id];
-    return doc && doc.fingerprint === Stories.get(id)?.news.fingerprint ? doc : null;
+    return doc &&
+      doc.fingerprint === Stories.get(id)?.news.fingerprint &&
+      (!doc.indexDetail || doc.indexDetail === c.details[id]?.sha)
+      ? doc
+      : null;
   }
   function proof(id, paused) {
     const doc = documents(id),
       news = Stories.get(id)?.news;
+    const slots = 3 - (news?.items.filter((x) => x.kind === "notice").length || 0);
+    const extra =
+      slots > 0 &&
+      news &&
+      c.details[id]?.disclosures?.some(
+        (s) =>
+          s.day < c.market.day &&
+          /风险提示|立案|行政处罚|终止重大合同|业绩预告|业绩快报|日常关联交易预计/.test(s.title) &&
+          !news.items.some((x) => x.url === s.url),
+      );
     const possible = !!(
       news &&
-      (news.items.some((t) => t.kind === "notice") ||
+      (extra ||
+        news.items.some((t) => t.kind === "notice") ||
         c.quarterly?.rows?.[id]?.points[0]?.disclosed?.income)
     );
     const retry = doc?.sources.some((s) => s.error);
-    const can = possible && D.session && !Center.stale() && (!doc || retry);
+    const can =
+      possible && D.session && !Center.stale() && (!doc || retry || (extra && !doc.indexDetail));
     if (!doc && !can) return "";
     const action = can
       ? button(
@@ -124,12 +190,15 @@ const AgentPanel = (() => {
           /^https:\/\/static\.cninfo\.com\.cn\/finalpage\//.test(s.url || "")
             ? `<a href="${esc(s.url)}#page=${Number(page)}" target="_blank" rel="noopener noreferrer">第 ${Number(page)} 页 ↗</a>`
             : "";
-        const title = esc(s.title || "定期报告");
+        const extra = s.job.startsWith("index-");
+        const title = (extra ? tag("补查公告", "blue") + " " : "") + esc(s.title || "定期报告");
         if (s.error)
           return `<article><h3>${title}　${tag("未核实", "warn")}</h3><p>${day(s.day)} · ${esc({ INDEX: "未找到唯一匹配的公告", FETCH: "原件暂不可用", VERIFY: "未能通过原件身份或格式检查" }[s.error])}</p></article>`;
         const marks = Object.entries(checks.matches || {}),
           other = checks.adjusted;
         const parts = [];
+        if (extra) parts.push("<p>来自同一周的巨潮索引。未纳入模型标题，原件仅在本机核对。</p>");
+        if (checks.relatedSales) parts.push(salesTable(checks.relatedSales, link));
         if (s.job === "report") {
           for (const [k, r] of marks)
             parts.push(
@@ -203,7 +272,7 @@ const AgentPanel = (() => {
    ${cardTitle("新闻事件与经营影响", m ? `${count} 条标题 · ${m.groups.length} 个事件 · 情绪权重 0` : `最近 7 天 · ${count} 条可用标题`, act)}
    ${errors[id] ? tip(esc(errors[id]), "warn") : ""}
    <p class="readingNote">${m || can ? caption : ""} ${!m ? pending : "标题间的一致表述可能来自同一消息源。过往财报和价格变化只作背景，无法证明消息的实际影响。"}</p>
-   ${selected}${m ? m.groups.map((g, k) => snippet(id, g, m, k)).join("") : ""}
+   ${selected}${m && !local ? compareHeadlines(id, m) : ""}${m ? m.groups.map((g, k) => snippet(id, g, m, k)).join("") : ""}
    <footer>${nav("news", "查看逐条标题与公告")}${m ? button("lensSource", "查看证据回执", "", "link") : ""}</footer></section>`;
   }
   function show(id) {

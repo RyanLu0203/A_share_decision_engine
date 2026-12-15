@@ -31,8 +31,9 @@ def register(
     snapshot: Callable[[str], tuple[Row | None, Row | None]],
     lock: Lock,
 ) -> None:
-    checked: dict[tuple[str, str], Row] = {
-        (sym, row["fingerprint"]): row for sym, row in data["center"].get("documents", {}).items()
+    checked: dict[tuple[str, str, str | None], Row] = {
+        (sym, row["fingerprint"], data["center"]["details"].get(sym, {}).get("sha")): row
+        for sym, row in data["center"].get("documents", {}).items()
     }
 
     def reply(content: Row) -> Response:
@@ -66,15 +67,22 @@ def register(
                 raise HTTPException(409, "evidence changed")
             if (paid or mode == "preview") and (not news or not news["items"]):
                 raise HTTPException(409, "missing headlines")
-            key = (symbol, news["fingerprint"]) if news else None
+            key = (symbol, news["fingerprint"], detail["sha"] if detail else None) if news else None
             documents = checked.get(key) if key else None
             if mode == "documents":
                 if not news or key is None:
                     raise HTTPException(409, "refresh public news first")
                 quarter = data["center"].get("quarterly", {}).get("rows", {}).get(symbol)
-                if not documents or any(item["error"] for item in documents["sources"]):
-                    sha = diagnosis_documents.collect(layout.reports, news, quarter)
-                    latest = diagnosis_documents.load(layout.reports, sha, news, quarter)
+                jobs = diagnosis_documents._plan(symbol, news, quarter, detail)
+                if (
+                    not documents
+                    or set(jobs) != {s["job"] for s in documents["sources"]}
+                    or any(item["error"] for item in documents["sources"])
+                ):
+                    sha = diagnosis_documents.collect(layout.reports, news, quarter, detail=detail)
+                    latest = diagnosis_documents.load(
+                        layout.reports, sha, news, quarter, detail=detail
+                    )
                     # A partial retry cannot discard a previously verified disclosure.
                     prior = (
                         {s["job"] for s in documents["sources"] if not s["error"]}

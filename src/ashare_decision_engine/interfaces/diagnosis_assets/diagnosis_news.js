@@ -66,7 +66,7 @@ const Stories = (() => {
         : !news?.items.length
           ? "暂无可用标题"
           : "未做语义分析";
-    const first = `<section class="panel newsPanel">${cardTitle("新闻与公告情绪", "近七个自然日 · 截至 " + day(D.center.market.day) + " 15:00 · 仅分析标题", tag(tagValue, result ? "good" : ""))}`;
+    const first = `<section class="panel newsPanel">${cardTitle("新闻与公告情绪", "近七个自然日 · 截至 " + day(D.center.market.day) + (AgentPanel.labels(id) ? " 15:00 · 事件研究标签" : " 15:00 · 仅分析标题"), tag(tagValue, result ? "good" : ""))}`;
     const note = errors[id]
       ? tip(esc(errors[id]), "warn")
       : pending[id]

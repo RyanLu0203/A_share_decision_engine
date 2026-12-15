@@ -127,7 +127,9 @@ const AgentNet = (() => {
         !/^[a-f0-9]{64}$/.test(h.sha) ||
         (r.documents?.sha || null) !== h.documents ||
         (r.documents &&
-          (r.documents.symbol !== id || r.documents.fingerprint !== scope["X-Titles"])) ||
+          (r.documents.symbol !== id ||
+            r.documents.fingerprint !== scope["X-Titles"] ||
+            (r.documents.indexDetail && r.documents.indexDetail !== scope["X-Detail"]))) ||
         (r.model &&
           (r.model.fingerprint !== scope["X-Titles"] ||
             r.model.weight !== 0 ||

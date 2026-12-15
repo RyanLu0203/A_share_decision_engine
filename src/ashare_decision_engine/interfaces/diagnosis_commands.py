@@ -489,11 +489,15 @@ def documents(symbol: str, bundle: str, root: Root = None, allow_network: bool =
                 dict(
                     stage="PLAN",
                     external=False,
-                    documents=diagnosis_documents._plan(symbol, news, q),
+                    documents=diagnosis_documents._plan(
+                        symbol, news, q, center["details"].get(symbol)
+                    ),
                 )
             )
             return
-        diagnosis_documents.collect(layout.reports, news, q, emit=_show)
+        diagnosis_documents.collect(
+            layout.reports, news, q, detail=center["details"].get(symbol), emit=_show
+        )
 
 
 @app.command("agent-audit")

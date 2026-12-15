@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from ashare_decision_engine.data.providers import issuer_documents as source
+from ashare_decision_engine.data.providers.public_disclosures import validate_disclosure_rows
 from ashare_decision_engine.features.document_checks import inspect
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
+from ashare_decision_engine.features.related_party_sales import related_sales
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
     publish,
@@ -17,15 +19,47 @@ from ashare_decision_engine.reporting.diagnosis_evidence import (
     save_receipt,
     verified,
 )
+from ashare_decision_engine.storage._decision_snapshot_io import require_sha256
 
 LEGACY = "issuer-checks.v1"
-VERSION = "issuer-checks.v2"
+PRIOR = "issuer-checks.v2"
+VERSION = "issuer-checks.v3"
 GROUP = "diagnosis-documents"
 PDF = "diagnosis-public-pdf"
 INDEX = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
 
 
-def _plan(symbol: str, news: Row, quarter: Row | None) -> dict[str, Row]:
+def _supplement(plan: Row, news: Row, detail: Row) -> None:
+    """Use the remaining slots for dated notices in the same local CNINFO index."""
+    day = date.fromisoformat(news["cutoff"][:10])
+    if detail["symbol"] != news["symbol"] or detail["trade_date"] != day.isoformat():
+        raise ValueError("cannot use another issuer or day for the announcement index")
+    require_sha256(detail["sha"], field_name="indexDetail")
+    if detail.get("disclosures") is None:
+        return
+    notices = validate_disclosure_rows(detail["disclosures"], day)
+    selected = {item["url"] for item in news["items"] if item["kind"] == "notice"}
+    limit = 3 - sum(k != "report" for k in plan)
+    priorities = (
+        ("风险提示", "立案", "行政处罚", "终止重大合同"),
+        ("业绩预告", "业绩快报", "日常关联交易预计"),
+    )
+    for keywords in priorities:
+        for item in reversed(notices):
+            if limit <= 0:
+                return
+            if (
+                item["url"] in selected
+                or item["day"] >= day.isoformat()
+                or not any(word in item["title"] for word in keywords)
+            ):
+                continue
+            plan["index-" + item["id"]] = {k: item[k] for k in ("title", "url", "day")}
+            selected.add(item["url"])
+            limit -= 1
+
+
+def _plan(symbol: str, news: Row, quarter: Row | None, detail: Row | None = None) -> dict[str, Row]:
     from ashare_decision_engine.data.quote_review import is_monthly_stock
 
     if news["symbol"] != symbol or not is_monthly_stock(symbol):
@@ -41,13 +75,22 @@ def _plan(symbol: str, news: Row, quarter: Row | None) -> dict[str, Row]:
         plan[str(article["id"])] = dict(
             day=article["time"], title=article["title"], url=article["url"]
         )
+    if detail is not None:
+        _supplement(plan, news, detail)
     if not plan or any(v["day"] >= news["cutoff"][:10] for v in plan.values()):
         raise ValueError("no in-scope filing before close")
     return plan
 
 
 def _extract(
-    record: Row, job: Row, news: Row, quarter: Row | None, body: bytes, *, legacy: bool = False
+    record: Row,
+    job: Row,
+    news: Row,
+    quarter: Row | None,
+    body: bytes,
+    *,
+    legacy: bool = False,
+    tables: bool = True,
 ) -> Row:
     from ashare_decision_engine.storage.event_text import pdf_pages
 
@@ -65,8 +108,9 @@ def _extract(
         or (not report and record["url"] != job["url"])
     ):
         raise ValueError("document not linked to selected evidence")
-    return inspect(
-        pdf_pages(body),
+    pages = pdf_pages(body)
+    checks = inspect(
+        pages,
         symbol=news["symbol"],
         titles=titles,
         news=news,
@@ -74,6 +118,11 @@ def _extract(
         issuer_prefix=prefix,
         legacy=legacy,
     )
+    if not report and not legacy and tables:
+        sales = related_sales(pages, record["title"], record["day"])
+        if sales is not None:
+            checks["relatedSales"] = sales
+    return checks
 
 
 def _one(reports: Path, job: str, spec: Row, news: Row, quarter: Row | None) -> Row:
@@ -95,11 +144,18 @@ def _one(reports: Path, job: str, spec: Row, news: Row, quarter: Row | None) -> 
 
 
 def collect(
-    reports: Path, news: Row, quarter: Row | None, *, emit: Callable[[Row], None] = lambda _: None
+    reports: Path,
+    news: Row,
+    quarter: Row | None,
+    *,
+    detail: Row | None = None,
+    emit: Callable[[Row], None] = lambda _: None,
 ) -> str:
     start = datetime.now(UTC)
-    plan = _plan(news["symbol"], news, quarter)
-    if start < datetime.fromisoformat(news["cutoff"]):
+    plan = _plan(news["symbol"], news, quarter, detail)
+    if start < datetime.fromisoformat(news["cutoff"]) or (
+        detail and start < datetime.fromisoformat(detail["decision_time"])
+    ):
         raise ValueError("premature document research")
     entries = []
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -118,6 +174,7 @@ def collect(
         version=VERSION,
         symbol=news["symbol"],
         fingerprint=news["fingerprint"],
+        indexDetail=detail["sha"] if detail else None,
         index=INDEX,
         started=start.isoformat(),
         observed=datetime.now(UTC).isoformat(),
@@ -129,13 +186,25 @@ def collect(
     return sha
 
 
-def load(reports: Path, digest: str, news: Row, quarter: Row | None) -> Row:
+def load(
+    reports: Path, digest: str, news: Row, quarter: Row | None, *, detail: Row | None = None
+) -> Row:
     record = read_report(reports, GROUP, digest)
-    jobs = _plan(news["symbol"], news, quarter)
     start = datetime.fromisoformat(record["started"])
+    if record.get("indexDetail") is not None:
+        if (
+            record["version"] != VERSION
+            or not detail
+            or record["indexDetail"] != detail["sha"]
+            or datetime.fromisoformat(detail["decision_time"]) > start
+        ):
+            raise ValueError("wrong source or clock for supplementary notice")
+    else:
+        detail = None
+    jobs = _plan(news["symbol"], news, quarter, detail)
     end = datetime.fromisoformat(record["observed"])
     if (
-        record["version"] not in (VERSION, LEGACY)
+        record["version"] not in (VERSION, PRIOR, LEGACY)
         or record["index"] != INDEX
         or record["symbol"] != news["symbol"]
         or record["fingerprint"] != news["fingerprint"]
@@ -157,6 +226,10 @@ def load(reports: Path, digest: str, news: Row, quarter: Row | None) -> Row:
             raise ValueError("invalid document observation")
         if "url" in item:
             source.check_url(item["url"], item["day"])
+            if item["job"] != "report" and (
+                item.get("title") != job["title"] or item["url"] != job["url"]
+            ):
+                raise ValueError("notice does not match the selected disclosure")
         if "sha" in item:
             sha = item["sha"]
             body = verified(reports / PDF / f"{sha}.pdf", sha)
@@ -166,7 +239,13 @@ def load(reports: Path, digest: str, news: Row, quarter: Row | None) -> Row:
             if "checks" in item:
                 raise ValueError("failed observation has conclusions")
         elif not body or item["checks"] != _extract(
-            item, job, news, quarter, body, legacy=record["version"] == LEGACY
+            item,
+            job,
+            news,
+            quarter,
+            body,
+            legacy=record["version"] == LEGACY,
+            tables=record["version"] == VERSION,
         ):
             raise ValueError("issuer document did not replay")
     return {**record, "sha": digest}
@@ -185,5 +264,7 @@ def attach(reports: Path, data: Row, digests: list[str]) -> None:
             raise ValueError("missing or repeated issuer evidence")
         news = center["research"][symbol]["news"]
         quarter = center.get("quarterly", {}).get("rows", {}).get(symbol)
-        documents[symbol] = load(reports, digest, news, quarter)
+        documents[symbol] = load(
+            reports, digest, news, quarter, detail=center["details"].get(symbol)
+        )
     center["documents"] = documents
