@@ -32,13 +32,16 @@ _ENDPOINTS = {
     **monthly_indicators.ENDPOINTS,
 }
 _MARKET_TIMEOUT = 45
+ROLLOVER_TIMEOUT = 120
 
 
 def _scope(
-    month: str, with_tushare: bool, started_at: datetime
+    month: str, with_tushare: bool, started_at: datetime, *, market_timeout: int = _MARKET_TIMEOUT
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     if (
-        not isinstance(month, str)
+        type(market_timeout) is not int
+        or market_timeout not in (_MARKET_TIMEOUT, ROLLOVER_TIMEOUT)
+        or not isinstance(month, str)
         or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month)
         or type(with_tushare) is not bool
         or not isinstance(started_at, datetime)
@@ -58,7 +61,7 @@ def _scope(
         "with_tushare": with_tushare,
         "started_at": started_at.isoformat(),
         "sources": {p: url for p, url in _ENDPOINTS.items() if p != _BASIC or with_tushare},
-        "market_timeout_seconds": _MARKET_TIMEOUT,
+        "market_timeout_seconds": market_timeout,
     }, days
 
 
@@ -174,9 +177,11 @@ def build_month(
     started_at: datetime,
     decision_time: datetime,
     attempts: list[QuoteAttempt],
+    *,
+    market_timeout: int = _MARKET_TIMEOUT,
 ) -> dict[str, Any]:
     """Rebuild the complete review from validated, ordered observations without I/O."""
-    scope, days = _scope(month, with_tushare, started_at)
+    scope, days = _scope(month, with_tushare, started_at, market_timeout=market_timeout)
     if (
         not isinstance(decision_time, datetime)
         or decision_time.utcoffset() is None
@@ -247,10 +252,12 @@ def build_month(
     }
 
 
-def monthly_events(month: str, *, with_tushare: bool = False) -> Iterator[dict[str, Any]]:
+def monthly_events(
+    month: str, *, with_tushare: bool = False, market_timeout: int = _MARKET_TIMEOUT
+) -> Iterator[dict[str, Any]]:
     """Announce all planned sources and stream provisional summaries before reconciliation."""
     started_at = datetime.now(UTC)
-    scope, days = _scope(month, with_tushare, started_at)
+    scope, days = _scope(month, with_tushare, started_at, market_timeout=market_timeout)
     yield {**scope, "stage": "STARTED"}
     attempts: list[QuoteAttempt] = []
     preview = {**scope, "stage": "PREVIEW", "provisional": True}
@@ -280,7 +287,7 @@ def monthly_events(month: str, *, with_tushare: bool = False) -> Iterator[dict[s
             "",
             date.fromisoformat(sessions[-1]),
             fetch=_fetch_market,
-            timeout_seconds=_MARKET_TIMEOUT,
+            timeout_seconds=market_timeout,
         ):
             result = _attempt(raw, days)
             attempts.append(result)
@@ -298,4 +305,6 @@ def monthly_events(month: str, *, with_tushare: bool = False) -> Iterator[dict[s
                     "main_board_count": coverage.get("main", {}).get("trading"),
                     "indicator_count": len(result.values) if result.provider != _MARKET else None,
                 }
-    yield build_month(month, with_tushare, started_at, datetime.now(UTC), attempts)
+    yield build_month(
+        month, with_tushare, started_at, datetime.now(UTC), attempts, market_timeout=market_timeout
+    )

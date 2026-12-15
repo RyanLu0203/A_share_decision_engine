@@ -4,6 +4,10 @@
 **Date:** 2026-09-01  
 **Product type:** single-user, local-first, EOD + premarket decision-support system
 
+### Stock diagnosis research track
+
+[The V1.5 workbench](SINGLE_STOCK_DIAGNOSIS.md) uses public observations and keeps independent immutable monthly, daily, filing, financing, document, event and judgment receipts. Its four logical roles share a single optional, previewed event request. Local rules own all score and risk decisions. News has zero weight. The first-seen matched-pair comparison measures subsequent price changes over 3, 5, 10 and 20 completed sessions. Missing outcomes remain unavailable. This descriptive study grants no P3, P7 or P8 permissions. [Architecture and acceptance plan](DIAGNOSIS_ROADMAP.md) covers the implementation and remaining validation work.
+
 ## 1. Executive Decision
 
 新项目采用独立仓库构建，旧仓库 `A_share_premarket_core` 冻结为研究与数据治理档案。新仓库不做“旧系统换皮”，而是围绕每天真实使用的决策闭环重建：

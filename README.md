@@ -8,13 +8,22 @@
 
 | 从这里开始 | 入口 |
 |---|---|
-| 先体验诊股 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
+| 查一只股票 | [V1.5 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、季度财报、独立五问、公告核验与可选 DeepSeek 事件研究 |
+| 看月末组合 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
 | 准备数据 | [月末主板清单与个股研究](docs/DAILY_DATA_INTAKE.md#monthly-and-single-stock-research) · [多源行情](docs/DAILY_DATA_INTAKE.md#public-quote-review) · [可选的 CSMAR 文件导入](docs/CSMAR_POSTGRES.md#offline-file-import) · [单股覆盖检查](docs/DAILY_DATA_INTAKE.md#per-symbol-coverage-before-p3-closure) |
 | 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
 | 估值研究 | [月末主板估值对照与回放](docs/MONTHLY_VALUATION.md) · [公开年报及行业补采](docs/MONTHLY_VALUATION.md#public-annual) · [财务质量、风险与名单对照](docs/FINANCIAL_QUALITY.md) · [估值与质量五组回测](docs/JOINT_BACKTEST.md) · [C 组技术择时与回撤](docs/TIMING_STUDY.md) · [市场状态与减仓后回补 V2](docs/REGIME_STUDY.md) · [宏观环境与市场估值 V3](docs/MACRO_STUDY.md) · [市场情绪与资金行为 V4](docs/FLOW_STUDY.md) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
-| 查实现与验收范围 | [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
+| 查实现与验收范围 | [诊股架构图、模块算法与路线图](docs/DIAGNOSIS_ROADMAP.md) · [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
+
+### 直接体验单股诊断
+
+运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、价格图、七项诊断、评分拆解、自选和报告导出。体验版不需要密钥。搜索 `DEMO001` 可看虚构的季度财报、事件与反面证据，切到「研究判断」查看五问。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
+
+```bash
+uv run --locked --no-dev ashare-decision diagnose build --sample
+```
 
 ### 直接体验 V1 Demo
 
@@ -177,6 +186,12 @@ TRD_Dalyr.csv → 分块核对代码和市场 → PostgreSQL 整文件登记、�
 | [公告匹配](docs/DAILY_DATA_INTAKE.md#matched-official-announcements) · [原始财报](docs/DAILY_DATA_INTAKE.md#public-financial-table-source-evidence) | 对照 CSMAR 编号、巨潮查询和 PDF 哈希。原始文件、归档时间、复核记录及规范财务指标分别登记。银行样本的两份原表对应六条指标，不能据此认定更正覆盖完整。 |
 
 先用 `intake inspect-scope` 按证券核查缺口。它不改变水位或生成日报。`intake prepare` 要求 P3 的十一项来源和可复核的预期证券集，缺项时输出停止报告。证券主表另有[观测覆盖截止日](docs/DAILY_DATA_INTAKE.md#source-observed-security-master-history)，重新发布不能延长覆盖。
+
+### 独立复核和历史验证
+
+- 收盘研究沿用 C 组和原双评分。更新时按月切换底稿，季度报表与五日融资明细分别归档。公开链路不依赖 CSMAR。
+- 量化计算、事件研究、风险审查、决策解释共用一份证据。定期报告和公告在本机解析。联网版点击「情绪分析」直接请求 DeepSeek，新输入按账户计费，相同输入复用回执。搜索和切换页签不触发计费。模型不能调整分数、权重或下单。
+- `diagnose update` 默认只预览，`diagnose history` 和 `diagnose agent-history` 可查历史。`diagnose agent-audit` 只对已保存的有效事件按实际可见时间做向前配对。无匹配或未成熟时留空。详见[操作与边界](docs/SINGLE_STOCK_DIAGNOSIS.md)。
 
 ### 诊股数据扩展顺序
 
@@ -880,7 +895,7 @@ code edits before that rollout gate can close.
 research-only evidence workflow. The request pins one exact P3 announcement projection and can
 optionally pin the corresponding P9 daily bundle. Neither workflow overwrites that daily report,
 mutates the daily run journal nor supplies P8 weights. These offline commands never invoke a
-model; the separate opt-in `deepseek-extract` command can make one paid request per invocation.
+model; the separate opt-in `deepseek-extract` command can make one paid request per invocation. The independent [diagnosis workspace](docs/SINGLE_STOCK_DIAGNOSIS.md) offers a separately confirmed public-title classifier with zero scoring weight. It does not grant P10 acceptance.
 
 Original locally supplied bytes must match the P3 document SHA-256 and size. Retaining them
 requires a separate user-attested retention reference; the source's metadata-access evidence

@@ -1,0 +1,70 @@
+"""Optional, replayable chart/news evidence, independent from financial scoring."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from ashare_decision_engine.features.diagnosis_candles import candles
+from ashare_decision_engine.features.diagnosis_headlines import headlines
+from ashare_decision_engine.features.entry_conditions import PERMISSIONS
+from ashare_decision_engine.orchestration.diagnosis_context import GROUP, load_context
+from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report
+
+if TYPE_CHECKING:
+    from ashare_decision_engine.storage.layout import LakeLayout
+
+
+def research(layout: LakeLayout, data: Row, symbol: str, digest: str, detail: Row | None) -> Row:
+    receipt = load_context(layout, data, symbol, digest)
+    center = data["center"]
+    row = center["rows"][symbol]
+    stock = next(s for s in data["stocks"] if s["id"] == symbol)
+    news = headlines(receipt, row.get("currentName") or stock["name"] or "", detail)
+    return dict(
+        symbol=symbol,
+        day=receipt["day"],
+        sha=digest,
+        observed=receipt["observed"],
+        attempts=receipt["attempts"],
+        previews=receipt["previews"],
+        news=news,
+        candles=candles(receipt, center["market"], row),
+        **PERMISSIONS,
+    )
+
+
+def attach(layout: LakeLayout, data: Row, contexts: list[str], sentiments: list[str]) -> Row:
+    """Derive from canonical receipts, never authorize supplied chart annotations or model labels."""
+    if data["sample"] and (contexts or sentiments):
+        raise ValueError("real context on a sample")
+    if not contexts and not sentiments:
+        return data
+    attached: dict[str, Row] = {}
+    for digest in contexts:
+        symbol = read_report(layout.reports, GROUP, digest)["symbol"]
+        if symbol in attached:
+            raise ValueError("duplicate price history")
+        detail = data["center"]["details"].get(symbol)
+        attached[symbol] = research(layout, data, symbol, digest, detail)
+    if sentiments:
+        from ashare_decision_engine.orchestration import diagnosis_sentiment as tone
+
+        for digest in sentiments:
+            symbol = read_report(layout.reports, tone.GROUP, digest)["symbol"]
+            if symbol not in attached or "sentiment" in attached[symbol]:
+                raise ValueError("missing or duplicate headline context")
+            attached[symbol]["sentiment"] = tone.replay_sentiment(
+                layout, attached[symbol]["news"], digest
+            )
+    data["center"]["research"] = attached
+    return data
+
+
+def references(center: Row) -> Row:
+    if not center.get("research"):
+        return {}
+    rows = list(center["research"].values())
+    return dict(
+        contexts=sorted(r["sha"] for r in rows),
+        sentiments=sorted(r["sentiment"]["sha"] for r in rows if "sentiment" in r),
+    )

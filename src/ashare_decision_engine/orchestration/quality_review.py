@@ -13,6 +13,7 @@ from ashare_decision_engine.data.providers.quality_statements import (
     fetch_quality,
     parse_quality,
 )
+from ashare_decision_engine.features.fiscal import anchor
 from ashare_decision_engine.orchestration import monthly_valuation
 from ashare_decision_engine.orchestration.annual_review import (
     Parsed,
@@ -31,18 +32,21 @@ from ashare_decision_engine.storage.layout import LakeLayout
 _TIMEOUT = 150
 
 
-def schedule(day: date) -> dict[str, tuple[str, date]]:
+def schedule(day: date, *, early: bool = False) -> dict[str, tuple[str, date]]:
+    fy = anchor(day, before_filing_deadline=early).year
     return {
         f"{provider}@{year}": (provider, date(year, 12, 31))
-        for year in range(day.year - 1, day.year - 4, -1)
+        for year in range(fy, fy - 3, -1)
         for provider in REPORTS
-        if provider != "quality_indicators" or year == day.year - 1
+        if provider != "quality_indicators" or year == fy
     }
 
 
 class QualityReview(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
-    policy: Literal["public-quality-inputs.v1"] = "public-quality-inputs.v1"
+    policy: Literal["public-quality-inputs.v1", "public-quality-inputs.before-deadline.v1"] = (
+        "public-quality-inputs.v1"
+    )
     valuation_sha256: str
     trade_date: date
     started_at: AwareDatetime
@@ -54,7 +58,7 @@ class QualityReview(BaseModel):
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         require_sha256(self.valuation_sha256, field_name="valuation report")
-        jobs = schedule(self.trade_date)
+        jobs = schedule(self.trade_date, early=self.early)
         if len(self.attempts) != len(jobs) or {a.provider for a in self.attempts} != jobs.keys():
             raise ValueError("one observation per annual table and period required")
         for attempt in self.attempts:
@@ -72,8 +76,12 @@ class QualityReview(BaseModel):
                 raise ValueError("inconsistent quality evidence")
         return self
 
+    @property
+    def early(self) -> bool:
+        return self.policy == "public-quality-inputs.before-deadline.v1"
+
     def parse(self) -> dict[str, Parsed]:
-        jobs = schedule(self.trade_date)
+        jobs = schedule(self.trade_date, early=self.early)
         return {
             a.provider: parse_quality(*jobs[a.provider], a.values)
             for a in self.attempts
@@ -88,17 +96,18 @@ def verified_valuation(layout: LakeLayout, digest: str) -> dict[str, Any]:
     check_period(
         date.fromisoformat(report["trade_date"]),
         date.fromisoformat(report["public_inputs"]["period_end"]),
+        early=report["public_inputs"]["policy"] == "public-annual.before-deadline.v1",
     )
     return report
 
 
 def _fetch(job: str, symbol: str, day: date) -> dict[str, str]:
-    provider, period = schedule(day)[job]
+    provider, period = schedule(day).get(job) or schedule(day, early=True)[job]
     return fetch_quality(provider, symbol, period)
 
 
-def _observe(a: QuoteAttempt, day: date, progress: Progress) -> Source:
-    provider, period = schedule(day)[a.provider]
+def _observe(a: QuoteAttempt, day: date, progress: Progress, *, early: bool = False) -> Source:
+    provider, period = schedule(day, early=early)[a.provider]
     error = a.error
     metadata = {
         "provider": a.provider,
@@ -141,7 +150,8 @@ def collect(layout: LakeLayout, digest: str, progress: Progress) -> QualityRevie
     start = datetime.now(UTC)
     if datetime.fromisoformat(report["as_of"]) > start:
         raise ValueError("valuation not available yet")
-    jobs = tuple(schedule(day))
+    early = report["public_inputs"]["policy"] == "public-annual.before-deadline.v1"
+    jobs = tuple(schedule(day, early=early))
     progress(
         {
             "stage": "PLAN",
@@ -156,10 +166,11 @@ def collect(layout: LakeLayout, digest: str, progress: Progress) -> QualityRevie
         }
     )
     attempts = tuple(
-        _observe(a, day, progress)
+        _observe(a, day, progress, early=early)
         for a in race_quotes(jobs, "", day, timeout_seconds=_TIMEOUT, fetch=_fetch)
     )
     return QualityReview(
+        policy="public-quality-inputs.before-deadline.v1" if early else "public-quality-inputs.v1",
         valuation_sha256=digest,
         trade_date=day,
         started_at=start,

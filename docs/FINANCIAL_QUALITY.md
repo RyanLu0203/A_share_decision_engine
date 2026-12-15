@@ -37,7 +37,7 @@ uv run --no-sync ashare-decision quality --replay "$QUALITY_REPORT" --symbol 600
 
 ## 每个指标从哪里来
 
-月末主板范围及 BaoStock 按日查询的证监会行业沿用估值凭据。金融业 J 类及金融专用报表单列为 `EXCLUDED`。财报来自[东方财富数据中心](https://datacenter-web.eastmoney.com/api/data/v1/get)。令 T 为交易日上一自然年年末，T、T−1、T−2 各取三张 CNY 年报，T 另取一张指标表。
+月末主板范围及 BaoStock 按日查询的证监会行业沿用估值凭据。金融业 J 类及金融专用报表单列为 `EXCLUDED`。财报来自[东方财富数据中心](https://datacenter-web.eastmoney.com/api/data/v1/get)。令 T 为估值凭据固定的财年年末。默认采用交易日上一自然年，诊股自动换月在 1 至 4 月使用前年以保持同一年度的可比性，T、T−1、T−2 各取三张 CNY 年报，T 另取一张指标表。
 
 | 表 | 源字段 | 用途 |
 | --- | --- | --- |

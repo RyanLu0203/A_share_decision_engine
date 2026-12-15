@@ -149,8 +149,19 @@ def _page(
         "source": "WEB",
         "client": "WEB",
     }
+    return _page_rows(client, ENDPOINTS[provider], params, page, size)
+
+
+def _page_rows(
+    client: httpx.Client,
+    endpoint: str,
+    params: dict[str, str],
+    page: int,
+    size: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Bounded Eastmoney datacenter reader. The caller must validate its projection."""
     raw = bytearray()
-    with client.stream("GET", ENDPOINTS[provider], params=params) as response:
+    with client.stream("GET", endpoint, params=params) as response:
         response.raise_for_status()
         for chunk in response.iter_bytes(chunk_size=65536):
             raw.extend(chunk)

@@ -49,6 +49,8 @@ uv run --no-sync ashare-decision valuation --replay "$REPORT_SHA" --limit 5
 - `public_inputs.available_at` 是本次采集的实际完成时间。声明的财报日期和行业更新日期只用于筛选。严禁回填到当时的决策输入。该路径不生成正式财报修订链、行业生效区间或历史交易资格，不发布至 P3，不覆盖 Silver 清单。
 - 结果保存在 `data/reports/monthly-valuation/<REPORT_SHA>.json` 和同名 UTF-8 CSV。CSV 保留全部股票和未排名原因，按行业与三项组合行业内名次展示，数字列四舍五入到 8 位小数。完整精度、各表失败、冲突原值、每项来源与覆盖见 JSON。排名标志仅为比较样本，不是买入建议。
 
+**诊股自动换月。** 独立的 `diagnose update` 流程按完整自然月选择统一财年。1 至 4 月显式使用前年年报，5 至 12 月改用上年年报。该选择随采集凭据固定，估值和三年质量使用相同财年。手动 `valuation --fetch-fy` 仍沿用上面的规则。最近季度属于独立复核，不替换月末排序。
+
 ### 财报及行业校验
 
 | 输入 | 来源与条件 |

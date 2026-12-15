@@ -117,15 +117,23 @@ def build_stock(
 
 
 def research_events(symbol: str, day: date) -> Iterator[dict[str, Any]]:
-    started = datetime.now(UTC)
+    yield from stream_review(symbol, day, datetime.now(UTC))
+
+
+def stream_review(
+    symbol: str, day: date, started: datetime, observations: Iterator[QuoteAttempt] | None = None
+) -> Iterator[dict[str, Any]]:
+    """Shared validation, first valid preview per group, and canonical review."""
     scope = _scope(symbol, day, started)
     yield {**scope, "stage": "STARTED"}
     groups = source_groups(symbol)
     attempts = []
     sent = set()
-    for item in race_quotes(
-        tuple(groups), symbol, day, timeout_seconds=TIMEOUT_SECONDS, fetch=_fetch
-    ):
+    if observations is None:
+        observations = race_quotes(
+            tuple(groups), symbol, day, timeout_seconds=TIMEOUT_SECONDS, fetch=_fetch
+        )
+    for item in observations:
         attempt = _validated(item, day)
         attempts.append(attempt)
         group = groups[attempt.provider]

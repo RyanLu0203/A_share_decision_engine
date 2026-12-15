@@ -175,11 +175,13 @@ def display_row(code: str, market: Row, display: Row, trading: str | None) -> Ro
     }
 
 
-def stock(r: Row, val: Row, parsed: dict[str, Parsed], trade_date: date) -> Row:
+def stock(
+    r: Row, val: Row, parsed: dict[str, Parsed], trade_date: date, *, early: bool = False
+) -> Row:
     """Re-use the same rejection rules for annual trends as for the actual score."""
     if r["symbol"] != val["observation"]["symbol"] or r["valuation"] != val["ranking"]:
         raise ValueError("mixed valuation and quality rows")
-    data = reconcile(val, parsed, trade_date)
+    data = reconcile(val, parsed, trade_date, early=early)
     if data.evidence != r["evidence"]:
         raise ValueError("statement provenance differs")
     evidence = val["evidence"]
@@ -188,7 +190,7 @@ def stock(r: Row, val: Row, parsed: dict[str, Parsed], trade_date: date) -> Row:
         k: _number(value.get(k))
         for k in ("blend3", "bp_percentile", "ep_percentile", "cfo_p_percentile")
     }
-    latest = trade_date.year - 1
+    latest = date.fromisoformat(val["observation"]["period_end"]).year
     return {
         "id": r["symbol"],
         "industry": r["industry"] or "--",
@@ -261,14 +263,15 @@ def snapshot(layout: LakeLayout, quality: str, tape: str | None) -> Row:
         )
     ):
         raise ValueError("expected observed monthly quality and valuation")
-    parsed = load_review(
+    review = load_review(
         layout,
         q["quality_receipt_sha256"],
         valuation=q["valuation_sha256"],
         trade_date=trade_date,
         valuation_at=_clock(v["as_of"]),
         as_of=_clock(q["as_of"]),
-    ).parse()
+    )
+    parsed = review.parse()
     tape_data, sources, available = display_data(layout.reports, market, market_sha, tape)
     quotes: dict[str, str] = next(
         (
@@ -288,7 +291,7 @@ def snapshot(layout: LakeLayout, quality: str, tape: str | None) -> Row:
     rows = []
     for r in q["rows"]:
         code = r["symbol"]
-        item = stock(r, valuation[code], parsed, trade_date)
+        item = stock(r, valuation[code], parsed, trade_date, early=review.early)
         item.update(display_row(code, market, tape_data, quotes.get(code)))
         rows.append(item)
     return {

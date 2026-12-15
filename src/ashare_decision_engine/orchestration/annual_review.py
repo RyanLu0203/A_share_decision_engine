@@ -9,6 +9,7 @@ from typing import Any, Literal, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from ashare_decision_engine.data.providers import annual_statements, industry_snapshot
+from ashare_decision_engine.features.fiscal import anchor
 from ashare_decision_engine.orchestration.quote_race import SOURCE_ERRORS, QuoteAttempt, race_quotes
 from ashare_decision_engine.storage._decision_snapshot_io import require_sha256
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -40,7 +41,7 @@ class Source(_Frozen):
 
 
 class Review(_Frozen):
-    policy: Literal["public-annual.v1"] = "public-annual.v1"
+    policy: Literal["public-annual.v1", "public-annual.before-deadline.v1"] = "public-annual.v1"
     market_receipt: str
     trade_date: date
     period_end: date
@@ -53,7 +54,11 @@ class Review(_Frozen):
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         require_sha256(self.market_receipt, field_name="market receipt")
-        check_period(self.trade_date, self.period_end)
+        check_period(
+            self.trade_date,
+            self.period_end,
+            early=self.policy == "public-annual.before-deadline.v1",
+        )
         if {a.provider for a in self.attempts} != set(ENDPOINTS) or len(self.attempts) != len(
             ENDPOINTS
         ):
@@ -77,9 +82,9 @@ class Review(_Frozen):
         }
 
 
-def check_period(day: date, period: date) -> None:
-    if period != date(day.year - 1, 12, 31):
-        raise ValueError("use the previous calendar year's annual statements")
+def check_period(day: date, period: date, *, early: bool = False) -> None:
+    if period != anchor(day, before_filing_deadline=early):
+        raise ValueError("wrong fiscal year for this annual policy")
 
 
 def _table(provider: str) -> str:
@@ -138,7 +143,13 @@ def _observe(attempt: QuoteAttempt, day: date, period: date, progress: Progress)
 
 
 def collect(
-    layout: LakeLayout, *, scope: str | None, receipt: str | None, year: int, progress: Progress
+    layout: LakeLayout,
+    *,
+    scope: str | None,
+    receipt: str | None,
+    year: int,
+    progress: Progress,
+    early: bool = False,
 ) -> Review:
     """Pin one already visible monthly version BEFORE launching the six read-only jobs."""
     start = datetime.now(UTC)
@@ -149,7 +160,7 @@ def collect(
         raise ResearchUnavailable("A verified, nonempty monthly trading list is required.")
     day = tables["monthly_values"]["trade_date"][0].as_py()
     period = date(year, 12, 31)
-    check_period(day, period)
+    check_period(day, period, early=early)
     progress(
         {
             "stage": "PLAN",
@@ -169,10 +180,32 @@ def collect(
         )
     )
     return Review(
+        policy="public-annual.before-deadline.v1" if early else "public-annual.v1",
         market_receipt=entry.receipt_sha256,
         trade_date=day,
         period_end=period,
         started_at=start,
         available_at=datetime.now(UTC),
         attempts=attempts,
+    )
+
+
+def retry_industry(review: Review, progress: Progress) -> Review:
+    """Repeat just a failed membership lookup. The caller archives both receipts."""
+    old = next(a for a in review.attempts if a.provider == INDUSTRY)
+    if not old.error:
+        return review
+    day = review.trade_date
+    end = review.period_end
+    progress(dict(stage="RETRY", provider=INDUSTRY, trade_date=day.isoformat(), prior=old.error))
+    (a,) = race_quotes((INDUSTRY,), end.isoformat(), day, timeout_seconds=_TIMEOUT, fetch=_fetch)
+    source = _observe(a, day, end, progress)
+    return Review(
+        policy=review.policy,
+        market_receipt=review.market_receipt,
+        trade_date=day,
+        period_end=end,
+        started_at=review.started_at,
+        available_at=datetime.now(UTC),
+        attempts=tuple(source if v.provider == INDUSTRY else v for v in review.attempts),
     )

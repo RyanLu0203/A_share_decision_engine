@@ -74,6 +74,14 @@ class SourceTable:
     header_evidence: SourceHeaderEvidence
 
 
+def unique_json_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate fields at every nesting level when decoding a provider response."""
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("duplicate provider JSON field")
+    return row
+
+
 def utc_now() -> datetime:
     return datetime.now(tz=UTC)
 
