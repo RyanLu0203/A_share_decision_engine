@@ -197,3 +197,179 @@ def test_document_button_reuses_local_checks_and_never_calls_model(layout, monke
         record = another["history"]
         assert reply["documents"] == another["documents"] and not calls
         assert opinions.replay(layout, record["sha"], base=data) == record
+
+
+CAPTION = "证券代码：000099 证券简称：示例公司 公告编号：2024-01\n示例科技股份有限公司\n"
+COLUMNS = (
+    "主要会计数据和财务指标\n单位：元 币种：人民币\n"
+    "项目 本报告期 本报告期比上年同期增减变动幅度(%)\n年初至报告期末 年初至报告期末比上年同期增减变动幅度(%)\n"
+)
+VALUES = (
+    "营业收入 2.50 5.20 1,123.40 5.22\n利润总额 1 2 3 4\n"
+    "归属于上市公司股\n东的净利润 8.6 -2.20 15.10 -2.30\n"
+)
+CONTINUED = (
+    "示例科技股份有限公司\n2 / 16\n归属于上市公司股东的扣除非经常性损益的净利润\n"
+    "4.20 5.50 16.54 6.20\n经营活动产生的现金流量净额 不适用 不适用 −56.00 -98.7\n"
+    "基本每股收益（元/股） 0.12 0.15 0.60 0.55"
+)
+
+
+def check_pages(header, cells=VALUES, continuation=CONTINUED, *, legacy=False):
+    _, q, news = package()
+    return document_checks.inspect(
+        (CAPTION + FILING + "\n" + header + cells, continuation),
+        symbol=SYM,
+        titles=(FILING,),
+        news=news,
+        quarter=q,
+        legacy=legacy,
+    )
+
+
+def test_explicit_table_layout_preserves_page_currency_scale_and_ytd_selection():
+    result = check_pages(COLUMNS)
+    assert set(result["matches"]) == {"profit", "revenue", "cfo"}
+    assert all(v["match"] for v in result["matches"].values())
+    assert result["matches"]["cfo"] == dict(page=2, amount="-56.00", match=True)
+    assert result["adjusted"] == dict(page=2, amount="16.54", yoy="6.20")
+    assert check_pages(COLUMNS, legacy=True)["matches"] == {}
+
+    restated = (
+        COLUMNS.replace("单位：元", "单位：千元")
+        .replace("本报告期 本报告期", "本报告期 上年同期 本报告期")
+        .replace("年初至报告期末 年初至", "年初至报告期末 上年同期 年初至")
+        + "调整前 调整后 调整后 调整前 调整后 调整后\n"
+    )
+    test = check_pages(restated, "营业收入 1 2 3 -4 102,005 105,672 84,670 -2.50\n")
+    assert test["matches"] == {"revenue": dict(page=1, match=False, amount="102005000")}
+    assert test["adjusted"] is None
+    assert not check_pages(restated.replace("调整前", "调整后"))["matches"]
+
+
+def test_integer_yuan_rows_require_percent_cells_where_header_has_no_percent():
+    sz = (
+        "主要会计数据和财务指标\n公司是否需追溯调整或重述以前年度会计数据：否\n单位：元\n"
+        "项目 本报告期 本报告期比上年同期增减 年初至报告期末 年初至报告期末比上年同期增减\n"
+    )
+    text = "营业收入 500 5.23% 1,123 5.55%\n经营活动产生的现金流量净额 609 6% -56 -50%\n"
+    checks = check_pages(sz, text, "")
+    assert checks["matches"]["cfo"]["match"]
+    assert checks["matches"]["revenue"] == dict(amount="1123", match=False, page=1)
+    assert not check_pages(sz, text.replace("%", ""), "")["matches"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        COLUMNS.replace("人民币", "美元"),
+        COLUMNS.replace("单位：元", ""),
+        COLUMNS.replace("单位：元", "单位：万元 单位：元"),
+        COLUMNS.replace("年初至报告期末", "上年同期"),
+        COLUMNS.replace("本报告期 本报告期", "本报告期 上年同期 本报告期"),
+    ],
+)
+def test_ambiguous_headers_give_no_confirmation(header):
+    result = check_pages(header)
+    assert result["matches"] == {} and result["adjusted"] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        VALUES.replace("1,123.40", "11,23.40"),
+        VALUES.replace("1,123.40", "123.40 5.50"),
+        VALUES.replace("1,123.40", "1,123.40%"),
+        VALUES.replace("1,123.40", "不适用"),
+        VALUES.replace("1,123.40", "--"),
+        VALUES + VALUES,
+    ],
+)
+def test_malformed_or_duplicate_ytd_row_cannot_confirm_an_amount(text):
+    assert "revenue" not in check_pages(COLUMNS, text)["matches"]
+
+
+def test_continuation_with_a_new_unit_never_inherits_first_unit():
+    result = check_pages(COLUMNS, continuation="单位：万元\n" + CONTINUED)
+    assert set(result["matches"]) == {"revenue", "profit"}
+    assert not result["adjusted"]
+
+
+def test_exact_prefixed_index_requires_pdf_identity_and_unique_day(monkeypatch):
+    _, q, news = package()
+    news["name"] = "示例公司"
+    period = q["period"]
+    spec = dict(period=period, day=ANNOUNCED)
+    url = INDEX + ANNOUNCED + "/100000005.PDF"
+    record = dict(title="示例公司：" + FILING, url=url, day=ANNOUNCED)
+    rows = [
+        record,
+        record | {"title": FILING + "摘要"},
+        record | {"title": "关于更正" + FILING},
+        record | {"day": "2024-10-21"},
+    ]
+    monkeypatch.setattr(adapter, "fetch_disclosures", lambda symbol, day: {})
+    monkeypatch.setattr(adapter, "validate_disclosures", lambda data, day: rows)
+    assert adapter.locate(SYM, period, ANNOUNCED) == record
+    rows.append(record | {"title": "示例科技股份有限公司" + FILING})
+    with pytest.raises(ValueError):
+        adapter.locate(SYM, period, ANNOUNCED)
+    monkeypatch.setattr(
+        event_text, "pdf_pages", lambda body: (CAPTION + FILING + "\n" + COLUMNS + VALUES,)
+    )
+    for r in (record, rows[-1]):
+        assert documents._extract(r, spec, news, q, b"pdf")["matches"]["profit"]["match"]
+        with pytest.raises(ValueError):
+            documents._extract(r, spec, news, q, b"pdf", legacy=True)
+    for other in ("不同公司", "科技股份有限公司", "关于更正", "示例公司更正", "示例公司关于"):
+        with pytest.raises(ValueError):
+            documents._extract(record | {"title": other + FILING}, spec, news, q, b"pdf")
+    with pytest.raises(ValueError):
+        documents._extract(record, spec, news | {"name": "不同公司"}, q, b"pdf")
+
+
+def test_notice_prefix_must_match_an_explicit_abbreviation_on_cover():
+    _, _, news = package()
+    params = dict(
+        symbol=SYM,
+        titles=("示例公司：对外投资公告",),
+        news=news | {"name": "示例公司"},
+        quarter=None,
+    )
+    doc = (CAPTION + "对外投资公告\n本公司保证...",)
+    assert document_checks.inspect(doc, **params)["exposures"] == []
+    for other in (
+        doc[0].replace("示例公司", "示例公司甲"),
+        doc[0].replace("000099", "000098"),
+        doc[0].replace("对外投资公告", "有关对外投资公告的通知"),
+    ):
+        with pytest.raises(ValueError):
+            document_checks.inspect((other,), **params)
+    with pytest.raises(ValueError):
+        document_checks.inspect(doc, **params, legacy=True)
+
+
+def test_previous_version_keeps_original_replay_behavior(layout, monkeypatch):
+    layout.reports.mkdir(exist_ok=True, parents=True)
+    _, q, news = package()
+    sources(monkeypatch)
+    sha = documents.collect(layout.reports, news, q)
+    current = read_report(layout.reports, documents.GROUP, sha)
+    assert current["version"] == "issuer-checks.v2"
+    previous = save_receipt(
+        layout.reports, documents.GROUP, current | {"version": "issuer-checks.v1"}
+    )
+    assert documents.load(layout.reports, previous.stem, news, q)["sources"] == current["sources"]
+    unknown = save_receipt(
+        layout.reports, documents.GROUP, current | {"version": "issuer-checks.v99"}
+    )
+    with pytest.raises(ValueError):
+        documents.load(layout.reports, unknown.stem, news, q)
+
+
+def test_unsupported_currency_prevents_fallback_to_inline_amounts():
+    raw = REPORT_PAGES[1].replace("主要会计数据", "主要会计数据和财务指标 单位：万元 币种：美元")
+    assert check_pages(raw, "", "")["matches"] == {}
+    assert check_pages(raw, "", "", legacy=True)["matches"]["revenue"]["match"]
+    windows = check_pages(COLUMNS, VALUES.replace("\n", "\r\n"))
+    assert windows["matches"]["profit"]["match"]

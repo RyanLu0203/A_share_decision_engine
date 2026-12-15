@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 from time import monotonic
 
@@ -28,12 +29,32 @@ def report_titles(period: str) -> tuple[str, ...]:
     return tuple(f"{end.year}年{x}" for x in endings[end.month])
 
 
+def report_prefix(title: str, period: str) -> str | None:
+    """Identify a possible issuer prefix. The PDF must independently confirm it."""
+    compact = "".join(unicodedata.normalize("NFKC", title).split())
+    for ending in report_titles(period):
+        if not compact.endswith(ending):
+            continue
+        if compact == ending:
+            return ""
+        prefix = compact.removesuffix(ending).removesuffix(":")
+        if not re.search(
+            r"关于|公告|说明会|更正|摘要|提示|修订|通知|业绩|转发|附录|解读", prefix
+        ) and re.fullmatch(
+            r"(?:[\u3400-\u9fffA-Za-z0-9()]{2,58}股份有限公司|[\u3400-\u9fffA-Za-z0-9*]{2,10})",
+            prefix,
+        ):
+            return prefix
+    return None
+
+
 def locate(symbol: str, period: str, day: str) -> dict[str, str]:
     disclosed = date.fromisoformat(day)
     data = fetch_disclosures(symbol, disclosed)
     rows = validate_disclosures(data, disclosed)
-    titles = report_titles(period)
-    selected = [r for r in rows if r["day"] == day and "".join(r["title"].split()) in titles]
+    selected = [
+        r for r in rows if r["day"] == day and report_prefix(r["title"], period) is not None
+    ]
     if len(selected) != 1:
         raise ValueError("unique quarterly document not located")
     return selected[0]

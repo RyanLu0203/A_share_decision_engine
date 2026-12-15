@@ -18,7 +18,8 @@ from ashare_decision_engine.reporting.diagnosis_evidence import (
     verified,
 )
 
-VERSION = "issuer-checks.v1"
+LEGACY = "issuer-checks.v1"
+VERSION = "issuer-checks.v2"
 GROUP = "diagnosis-documents"
 PDF = "diagnosis-public-pdf"
 INDEX = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
@@ -45,14 +46,21 @@ def _plan(symbol: str, news: Row, quarter: Row | None) -> dict[str, Row]:
     return plan
 
 
-def _extract(record: Row, job: Row, news: Row, quarter: Row | None, body: bytes) -> Row:
+def _extract(
+    record: Row, job: Row, news: Row, quarter: Row | None, body: bytes, *, legacy: bool = False
+) -> Row:
     from ashare_decision_engine.storage.event_text import pdf_pages
 
     source.check_url(record["url"], job["day"])
     report = "period" in job
     titles = source.report_titles(job["period"]) if report else (job["title"],)
+    prefix: str | None = ""
+    if report and not legacy:
+        prefix = source.report_prefix(record["title"], job["period"])
+    elif "".join(record["title"].split()) not in {"".join(t.split()) for t in titles}:
+        prefix = None
     if (
-        "".join(record["title"].split()) not in {"".join(t.split()) for t in titles}
+        prefix is None
         or record["day"] != job["day"]
         or (not report and record["url"] != job["url"])
     ):
@@ -63,6 +71,8 @@ def _extract(record: Row, job: Row, news: Row, quarter: Row | None, body: bytes)
         titles=titles,
         news=news,
         quarter=quarter if report else None,
+        issuer_prefix=prefix,
+        legacy=legacy,
     )
 
 
@@ -125,7 +135,7 @@ def load(reports: Path, digest: str, news: Row, quarter: Row | None) -> Row:
     start = datetime.fromisoformat(record["started"])
     end = datetime.fromisoformat(record["observed"])
     if (
-        record["version"] != VERSION
+        record["version"] not in (VERSION, LEGACY)
         or record["index"] != INDEX
         or record["symbol"] != news["symbol"]
         or record["fingerprint"] != news["fingerprint"]
@@ -155,7 +165,9 @@ def load(reports: Path, digest: str, news: Row, quarter: Row | None) -> Row:
         if item["error"]:
             if "checks" in item:
                 raise ValueError("failed observation has conclusions")
-        elif not body or item["checks"] != _extract(item, job, news, quarter, body):
+        elif not body or item["checks"] != _extract(
+            item, job, news, quarter, body, legacy=record["version"] == LEGACY
+        ):
             raise ValueError("issuer document did not replay")
     return {**record, "sha": digest}
 

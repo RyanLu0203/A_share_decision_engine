@@ -173,6 +173,7 @@ flowchart TB
 | 一次解释 | 固定 HTTPS，`deepseek-flash`，关闭思考，非流式 JSON，输出上限 3,600 tokens。按请求摘要缓存。凭据通过后、网络发送前原子登记，传输超时不自动重发。[JSON 输出](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)与[请求参数](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) |
 | 逐条核验 | 每条给出原编号、第一条事件编号、主题、情绪和 2–36 字连续原文。公告和新闻分开，组内意见相反、传闻或问句归为不确定。标题一致不能证明多源独立。未经核对的媒体级别不作权威背书 |
 | 业绩影响 | 新颖性、重要性、持续期、收入、利润、现金流、负债、风险假设与跟踪指标使用有限选项。持续供货不能推断新增合同。没有事前指引或可用预期样本时，预期差一律未知 |
+| 原件核对 | 从巨潮同日唯一的报告索引定位 PDF。标题含公司名前缀时核验全称或证券简称，再核对代码、报告期和原文页码。按表头区分单季、累计、上年调整前后及金额单位。未识别字段保留空缺，不据此改写财务库 |
 | 反证和否决 | 模型只能引用给定的正反指标代码。收入与利润背离、现金流及融资变化由 Python 另行检查。独立复核只允许维持或收紧原结论。公告原文如与财务字段冲突，暂停通过 |
 | 历史复核 | 分开存储标题回执、模型回执、文档与判断，关联市场面板、股票、上下文、请求摘要和实际完成时间。保存和回放都不会触发新请求。无效输出不进入事件对照 |
 
@@ -292,5 +293,5 @@ flowchart TB
 | 双评分与月榜 | [收盘特征](../src/ashare_decision_engine/features/diagnosis_signals.py) · [入场条件](../src/ashare_decision_engine/features/entry_conditions.py) · [月榜排序](../src/ashare_decision_engine/features/diagnosis_focus.py) |
 | K 线与新闻 | [价格核验](../src/ashare_decision_engine/features/diagnosis_candles.py) · [标题筛选](../src/ashare_decision_engine/features/diagnosis_headlines.py) · [情绪引文](../src/ashare_decision_engine/features/headline_sentiment.py) |
 | 换月与日档 | [更新编排](../src/ashare_decision_engine/orchestration/diagnosis_daily.py) · [年度选择](../src/ashare_decision_engine/features/fiscal.py) · [季度财报](../src/ashare_decision_engine/features/quarterly.py) · [融资核对](../src/ashare_decision_engine/orchestration/diagnosis_funding.py) |
-| 事件与风险复核 | [事件解释](../src/ashare_decision_engine/features/event_research.py) · [核对原文](../src/ashare_decision_engine/features/document_checks.py) · [独立审查](../src/ashare_decision_engine/features/agent_diagnosis.py) · [前向配对](../src/ashare_decision_engine/features/event_comparison.py) |
+| 事件与风险复核 | [事件解释](../src/ashare_decision_engine/features/event_research.py) · [核对原文](../src/ashare_decision_engine/features/document_checks.py) · [累计金额](../src/ashare_decision_engine/features/quarterly_document.py) · [独立审查](../src/ashare_decision_engine/features/agent_diagnosis.py) · [前向配对](../src/ashare_decision_engine/features/event_comparison.py) |
 | 总计划与决策边界 | [完整建设计划](PROJECT_PLAN.md) · [策略规则](architecture/DECISION_POLICY_RFC.md) |

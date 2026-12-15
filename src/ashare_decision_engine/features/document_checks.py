@@ -8,6 +8,8 @@ import unicodedata
 from decimal import Decimal
 from typing import Any
 
+from ashare_decision_engine.features.quarterly_document import table_checks
+
 type Row = dict[str, Any]
 
 
@@ -96,17 +98,66 @@ def _statement(pages: list[str], quarter: Row) -> Row:
     return dict(matches=matches, scopeNote=note, adjusted=adjusted)
 
 
+def _title_matches(
+    first: str, cover: str, titles: tuple[str, ...], short_name: str, prefix: str, notice: bool
+) -> bool:
+    """Only strip an index abbreviation independently identified on the cover."""
+    if not prefix and any(_clean(t) in cover for t in titles):
+        return True
+    if prefix.endswith("股份有限公司"):
+        return any(_clean(line) == prefix for line in first[:1800].splitlines()) and any(
+            prefix + _clean(t) in cover for t in titles
+        )
+    name = _clean(short_name)
+    header = unicodedata.normalize("NFKC", first[:1800])
+    if len(name) < 2 or not re.search(
+        r"(?:证券|股票)简称\s*:\s*" + re.escape(name) + r"(?=\s|$)", header
+    ):
+        return False
+    if not notice:
+        return prefix == name and any(_clean(t) in cover for t in titles)
+    for title in titles:
+        text = _clean(title)
+        tail = text.removeprefix(name).removeprefix(":")
+        heading = any(_clean(line) == tail for line in first[:1800].splitlines())
+        if (
+            text.startswith(name)
+            and tail in cover
+            and (len(tail) >= 8 or (len(tail) >= 6 and heading))
+        ):
+            return True
+    return False
+
+
 def inspect(
-    pages: tuple[str, ...], *, symbol: str, titles: tuple[str, ...], news: Row, quarter: Row | None
+    pages: tuple[str, ...],
+    *,
+    symbol: str,
+    titles: tuple[str, ...],
+    news: Row,
+    quarter: Row | None,
+    issuer_prefix: str = "",
+    legacy: bool = False,
 ) -> Row:
     if not pages or len(pages) > 100 or sum(map(len, pages)) > 250_000:
         raise ValueError("unsupported page count or document length")
     content = [_clean(x) for x in pages]
     cover = content[0][:1400]
     codes = set(re.findall(r"(?:证券|股票)代码:([0-9]{6})(?!\d)", cover))
-    if codes != {symbol[:6]} or not any(_clean(t) in cover for t in titles):
+    linked = (
+        any(_clean(t) in cover for t in titles)
+        if legacy
+        else _title_matches(
+            pages[0], cover, titles, news.get("name", ""), issuer_prefix, quarter is None
+        )
+    )
+    if codes != {symbol[:6]} or not linked:
         raise ValueError("issuer or title does not match the original index")
     if quarter is not None:
+        if not legacy:
+            checks = table_checks(pages, quarter["points"][0]["amounts"])
+            if checks is not None:
+                return checks
         return _statement(content, quarter)
     return dict(
         exposures=_exposure(content, news) if any("担保" in t for t in titles) else [],
