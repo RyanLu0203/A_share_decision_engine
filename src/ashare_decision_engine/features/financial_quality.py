@@ -128,7 +128,7 @@ def _screen_group(group: list[dict[str, Any]]) -> None:
 
 
 def score_quality(
-    rows: list[dict[str, Any]], parsed: dict[str, Parsed], trade_date: date
+    rows: list[dict[str, Any]], parsed: dict[str, Parsed], trade_date: date, *, early: bool = False
 ) -> list[dict[str, Any]]:
     """Compare full industry groups first. Preserve missing, rejected and unranked rows."""
     if len({r["observation"]["symbol"] for r in rows}) != len(rows):
@@ -139,7 +139,7 @@ def score_quality(
         for source in sorted(rows, key=lambda item: item["observation"]["symbol"]):
             obs = source["observation"]
             industry = obs["industry"]
-            data = reconcile(source, parsed, trade_date)
+            data = reconcile(source, parsed, trade_date, early=early)
             metrics = _metrics(data.years, data.issues)
             cfo = metrics["cfo"]
             ranking = source["ranking"]

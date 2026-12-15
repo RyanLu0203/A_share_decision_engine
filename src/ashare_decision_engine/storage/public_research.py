@@ -43,7 +43,14 @@ def verify_receipt(raw: bytes) -> dict[str, Any]:
         for row in data["attempts"]
     ]
     if data["kind"] == "month":
-        rebuilt = build_month(data["month"], data["with_tushare"], start, end, attempts)
+        rebuilt = build_month(
+            data["month"],
+            data["with_tushare"],
+            start,
+            end,
+            attempts,
+            market_timeout=data["market_timeout_seconds"],
+        )
     elif data["kind"] == "stock":
         rebuilt = build_stock(
             data["symbol"], date.fromisoformat(data["trade_date"]), start, end, attempts

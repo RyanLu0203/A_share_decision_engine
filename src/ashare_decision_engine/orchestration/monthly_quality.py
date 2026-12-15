@@ -57,7 +57,9 @@ def build_report(
         valuation_at=datetime.fromisoformat(baseline["as_of"]),
         as_of=cutoff,
     )
-    rows = score_quality(baseline["rows"], review.parse(), day)
+    if review.early != (baseline["public_inputs"]["policy"] == "public-annual.before-deadline.v1"):
+        raise ValueError("quality and valuation fiscal policies disagree")
+    rows = score_quality(baseline["rows"], review.parse(), day, early=review.early)
     ranked = [r for r in rows if r["valuation"]]
     bp = [r for r in ranked if r["valuation"]["bp_selected"]]
     blend = [r for r in ranked if r["valuation"]["blend3_selected"]]

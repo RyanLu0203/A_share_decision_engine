@@ -124,7 +124,7 @@ def _record(attempt: QuoteAttempt, day: date) -> Row:
 
 
 def _collect(source: str, day: str, deadline: float) -> Row:
-    duration = min(50 if source == STATUS else 18, deadline - monotonic())
+    duration = min(120 if source == STATUS else 18, deadline - monotonic())
     when = date.fromisoformat(day)
     if duration <= 0:
         now = datetime.now(UTC)
@@ -145,6 +145,58 @@ def _note(entry: Row, sha: str) -> Row:
     }
 
 
+_RATES = {"chinabond", "us_treasury"}
+
+
+def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
+    """Only use existing official values for the precise requested fixing date."""
+    source, day = _keys(failure)
+    if source not in _RATES or not failure["error"]:
+        return None
+    candidates = {}
+    for path in (reports / PANELS).glob("*.json"):
+        prior = read_report(reports, PANELS, path.stem)
+        if prior["version"] != VERSION or _clock(prior["observed"]) > before:
+            continue
+        for note in prior["attempts"]:
+            if _keys(note) != (source, day) or note["error"] or note.get("fallback"):
+                continue
+            row = read_report(reports, OBS, note["sha"])
+            if note != _note(row, note["sha"]) or row["endpoint"] != ENDPOINTS[source]:
+                raise ValueError("invalid rate observation")
+            when = _clock(row["started"])
+            if not when <= _clock(row["observed"]) <= before:
+                raise ValueError("invalid cached rate time")
+            validate_projection(source, row["values"], date.fromisoformat(day), when)
+            candidates[note["sha"]] = (note, row["values"])
+    if not candidates:
+        return None
+    best, fields = max(candidates.values(), key=lambda item: _clock(item[0]["observed"]))
+    if any(values != fields for _, values in candidates.values()):
+        return None
+    return {**best, "fallback": failure}
+
+
+def _check_failure(reports: Path, note: Row, start: datetime, end: datetime) -> None:
+    failure = note["fallback"]
+    row = read_report(reports, OBS, failure["sha"])
+    if (
+        failure != _note(row, failure["sha"])
+        or _keys(failure) != _keys(note)
+        or failure["provider"] not in _RATES
+        or row["endpoint"] != ENDPOINTS[row["provider"]]
+        or row["error"] not in SOURCE_ERRORS
+        or row["values"] != {}
+        or note["error"] is not None
+        or not _clock(note["observed"])
+        <= start
+        <= _clock(row["started"])
+        <= _clock(row["observed"])
+        <= end
+    ):
+        raise ValueError("unverified rate fallback")
+
+
 def capture(
     reports: Path,
     *,
@@ -152,7 +204,7 @@ def capture(
     previous: str | None = None,
     emit: Notice = lambda r: None,
 ) -> str:
-    """Resolve the last completed session on or before until. Cache only pinned prior bars."""
+    """Resolve the last completed session on or before until. Reuse pinned bars or exact dated official rates on failure."""
     start = datetime.now(UTC)
     until = until or last_cutoff(start)
     check_eod(until, start)
@@ -202,6 +254,9 @@ def capture(
                     jobs.append(pool.submit(_collect, source, day, deadline))
             for job in as_completed(jobs):
                 register(job.result())
+                if recovered := _recover_rate(reports, notices[-1], start):
+                    notices[-1] = recovered
+                    emit({"stage": "RECOVERED", **recovered})
     manifest = dict(
         version=VERSION,
         through=until.isoformat(),
@@ -218,6 +273,7 @@ def capture(
             "panel": sha,
             "day": days[-1] if days else None,
             "errors": [_keys(i) for i in notices if i["error"]],
+            "recovered": [_keys(i) for i in notices if "fallback" in i],
         }
     )
     return sha
@@ -276,12 +332,16 @@ def load_panel(reports: Path, digest: str) -> Panel:
         source, day = _keys(record)
         begin, observed = _clock(record["started"]), _clock(record["observed"])
         fields = record["values"]
+        expected = _note(record, note["sha"])
+        if "fallback" in note:
+            _check_failure(reports, note, start, end)
+            expected["fallback"] = note["fallback"]
         if (
-            note != _note(record, note["sha"])
+            note != expected
             or (source, day) in seen
             or record["endpoint"] != ENDPOINTS[source]
             or not begin <= observed <= end
-            or (begin < start and source != BAR)
+            or (begin < start and source != BAR and "fallback" not in note)
             or not isinstance(fields, dict)
             or not all(isinstance(v, str) for v in fields.values())
             or (not fields) != (record["error"] is not None)

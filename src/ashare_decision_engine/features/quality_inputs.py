@@ -28,11 +28,15 @@ class Statements:
     excluded: bool
 
 
-def reconcile(row: dict[str, Any], parsed: dict[str, Parsed], day: date) -> Statements:
+def reconcile(
+    row: dict[str, Any], parsed: dict[str, Parsed], day: date, *, early: bool = False
+) -> Statements:
+    from ashare_decision_engine.features.fiscal import anchor as fiscal_anchor
+
     obs = row["observation"]
     symbol = obs["symbol"]
     anchors = row["evidence"]["annual"]
-    fy = day.year - 1
+    fy = fiscal_anchor(day, before_filing_deadline=early).year
     period = date(fy, 12, 31).isoformat()
     if obs["period_end"] != period:
         raise ValueError("inconsistent valuation period")
