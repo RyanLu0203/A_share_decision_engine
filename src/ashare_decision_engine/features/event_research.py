@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 from ashare_decision_engine.features.headline_sentiment import classify, prompt_input
+from ashare_decision_engine.features.research_validation import Issue, RejectedEvidence
 from ashare_decision_engine.storage._decision_snapshot_io import (
     canonical_json_bytes,
     strict_json_object,
@@ -133,19 +134,19 @@ def _choices(value: object, allowed: tuple[str, ...], *, required: bool = True) 
         or any(type(x) is not str or x not in allowed for x in value)
         or len(value) != len(set(value))
     ):
-        raise ValueError("invalid event codes or missing reference")
+        raise RejectedEvidence(Issue.OPTIONS if required else Issue.METRICS)
     return value
 
 
 def checked(news: Row, facts: Row, content: str) -> Row:
     raw = strict_json_object(content.encode("utf-8"))
     if raw.keys() != {"items", "events", "support", "counter"}:
-        raise ValueError("unrecognized event output")
+        raise RejectedEvidence(Issue.FIELDS)
     labels = classify(news, canonical_json_bytes({"items": raw["items"]}).decode())
     rows = raw["events"]
     roots = {r["event"] for r in labels["items"]}
     if type(rows) is not list or len(rows) != len(roots):
-        raise ValueError("events do not partition the supplied titles")
+        raise RejectedEvidence(Issue.GROUPS)
     by_id = {}
     for event in rows:
         if (
@@ -159,11 +160,11 @@ def checked(news: Row, facts: Row, content: str) -> Row:
             or event["importance"] not in MATERIALITY
             or event["horizon"] not in HORIZON
         ):
-            raise ValueError("unsupported event or vocabulary")
+            raise RejectedEvidence(Issue.EVENT)
         for field, options in (("channels", CHANNELS), ("risks", RISKS), ("follow", TRACK)):
             _choices(event[field], options)
         if "不明确" in event["channels"] and len(event["channels"]) != 1:
-            raise ValueError("ambiguous channels")
+            raise RejectedEvidence(Issue.CHANNELS)
         by_id[event["event"]] = event
     return dict(
         items=labels["items"],

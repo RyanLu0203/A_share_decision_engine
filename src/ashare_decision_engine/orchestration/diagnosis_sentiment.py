@@ -15,7 +15,9 @@ from ashare_decision_engine.features.headline_sentiment import (
     classify,
     prompt_input,
 )
+from ashare_decision_engine.features.research_validation import Issue, RejectedEvidence
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
+from ashare_decision_engine.storage._decision_snapshot_errors import DecisionSnapshotIntegrityError
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
 from ashare_decision_engine.storage.manifest import sha256_bytes
 
@@ -116,6 +118,11 @@ def call_once(
         obj = dict(**meta, completed=datetime.now(UTC).isoformat(), error=failure)
         if stage == "VALIDATION":
             obj.update(model=response["model"], usage=response["usage"])
+            # Exception messages can contain rejected JSON or an invented field name.
+            if isinstance(exc, RejectedEvidence):
+                obj["validation"] = {"code": exc.issue.value, "title": exc.title}
+            elif isinstance(exc, (DecisionSnapshotIntegrityError, UnicodeError, RecursionError)):
+                obj["validation"] = {"code": Issue.JSON.value, "title": None}
         return {**obj, "sha": save_receipt(layout.reports, group, obj).stem}
     obj = dict(
         **meta,

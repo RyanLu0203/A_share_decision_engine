@@ -103,6 +103,7 @@ def register(
                                 request=digest,
                                 public=public_input(news, facts),
                                 external=False,
+                                previous=agent.prior_submission(layout, news, facts),
                             )
                         )
                     if h.get("x-request") != digest:

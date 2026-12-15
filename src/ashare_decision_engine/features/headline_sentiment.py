@@ -7,6 +7,7 @@ from collections import Counter
 from typing import Any
 
 from ashare_decision_engine.features.diagnosis_headlines import MAX_TITLES
+from ashare_decision_engine.features.research_validation import Issue, RejectedEvidence
 from ashare_decision_engine.storage._decision_snapshot_io import strict_json_object
 
 type Row = dict[str, Any]
@@ -37,32 +38,28 @@ def classify(news: Row, content: str) -> Row:
     parsed = strict_json_object(content.encode("utf8"))
     items = parsed.get("items")
     if set(parsed) != {"items"} or not isinstance(items, list) or len(items) != len(source):
-        raise ValueError("incomplete title classification")
+        raise RejectedEvidence(Issue.HEADLINES)
     by_id: dict[int, Row] = {}
     for v in items:
         if not isinstance(v, dict) or set(v) != {"id", "event", "label", "topic", "quote"}:
-            raise ValueError("unexpected fields")
+            raise RejectedEvidence(Issue.FIELDS)
         i, e, q = v["id"], v["event"], v["quote"]
-        if (
-            type(i) is not int
-            or i in by_id
-            or not 1 <= i <= len(items)
-            or type(e) is not int
-            or not 1 <= e <= i
-            or v["label"] not in LABELS
-            or v["topic"] not in TOPICS
-            or not isinstance(q, str)
-            or not 2 <= len(q) <= 36
-            or q not in source[i - 1]["title"]
-            or source[i - 1]["kind"] != source[e - 1]["kind"]
-        ):
-            raise ValueError("unsupported title evidence")
+        if type(i) is not int or i in by_id or not 1 <= i <= len(items):
+            raise RejectedEvidence(Issue.TITLE_ID)
+        if type(e) is not int or not 1 <= e <= i:
+            raise RejectedEvidence(Issue.EVENT_ID, i)
+        if v["label"] not in LABELS or v["topic"] not in TOPICS:
+            raise RejectedEvidence(Issue.LABEL, i)
+        if not isinstance(q, str) or not 2 <= len(q) <= 36 or q not in source[i - 1]["title"]:
+            raise RejectedEvidence(Issue.QUOTE, i)
+        if source[i - 1]["kind"] != source[e - 1]["kind"]:
+            raise RejectedEvidence(Issue.SOURCE, i)
         by_id[i] = v
     labels: dict[int, str] = {}
     for _, v in sorted(by_id.items()):
         e = v["event"]
         if by_id[e]["event"] != e:
-            raise ValueError("nested event link")
+            raise RejectedEvidence(Issue.EVENT_ID, v["id"])
         label = v["label"]
         labels[e] = label if labels.get(e, label) == label else "不确定"
     counts = Counter(labels.values())

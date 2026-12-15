@@ -246,3 +246,51 @@ test("no fabricated charts from a close-only detail or from another trading day"
   bars[center.market.day] = { close_cny: 12 };
   assert.equal(charts.part(s), null);
 });
+
+test("a submission preview shows only the pinned receipt and cannot rearm payment", async () => {
+  const id = "DEMO1";
+  let body = "", previous = null;
+  const calls = [];
+  const ui = loadResearch("diagnosis_research_online.js", "AgentNet", {
+    D: { session: "demo", center: { details: {} } },
+    S: { id, page: "stock" },
+    Center: { active: {}, errors: {}, stale: () => false, patch: () => {} },
+    Stories: { pending: {}, errors: {}, get: () => ({ sha: "c", news: { fingerprint: "f" } }) },
+    AgentPanel: { busy: {}, errors: {}, saved: {} },
+    AbortSignal: { timeout: () => undefined },
+    modal: (title, html) => { body = title + html; },
+    esc: (text) => String(text).replaceAll("<", "&lt;"),
+    button: (name) => "[" + name + "]",
+    tip: String,
+    day: String,
+    fetch: async (path, { headers }) => {
+      calls.push(headers["X-Mode"]);
+      assert.equal(headers["X-Consent"], undefined);
+      return { ok: true, json: async () => ({
+        symbol: id, request: "a".repeat(64), external: false, previous,
+        public: {
+          name: "虚构样本", symbol: id, facts: { positive: {}, adverse: {} },
+          items: [{ id: 1, title: "<img>", source: "demo", media: "示例", time: "2025-01-22" }],
+        },
+      }) };
+    },
+  });
+  await ui.call(id, "preview");
+  assert.match(body, /lensAgentPaid/);
+  const validation = { code: "QUOTE", title: 1 };
+  for (const [record, message] of [
+    [{ error: "PENDING" }, /未重复调用/],
+    [{ error: "VALIDATION" }, /没有记录具体失败项/],
+    [{ error: "VALIDATION", validation, usage: { total_tokens: 15 } }, /第 1 条标题.*15 tokens/],
+    [{ error: null, sha: "b".repeat(64) }, /通过核验的事件结果/],
+  ]) {
+    previous = record;
+    body = "";
+    await ui.call(id, "preview");
+    assert.match(body, message);
+    assert.match(body, /&lt;img>/);
+    assert.doesNotMatch(body, /lensAgentPaid|<img>/);
+    await ui.call(id, "paid");
+  }
+  assert.deepEqual(calls, Array(5).fill("preview"));
+});

@@ -309,12 +309,16 @@ def test_agent_session_consent_record_and_replay(layout, monkeypatch):
         approval = {"X-Consent": "paid-public-research-v1"}
         assert submit("paid", **approval).status_code == 409
         view = submit("preview").json()
-        assert view["external"] is False and not calls
+        assert view["external"] is False and view["previous"] is None and not calls
         assert submit("save").json()["history"]["eventReceipt"] is None and not calls
         approval["X-Request"] = view["request"]
         first = submit("paid", **approval).json()
         again = submit("paid", **approval).json()
         assert first["model"] == again["model"] and len(calls) == 1
+        previous = submit("preview").json()["previous"]
+        assert previous["error"] is None and previous["sha"] == first["model"]["sha"]
+        assert previous["usage"] == first["model"]["usage"]
+        assert "result" not in previous and len(calls) == 1
         history = submit("history").json()["history"]
         assert len(history) == 3
         for item in history:
@@ -324,3 +328,77 @@ def test_agent_session_consent_record_and_replay(layout, monkeypatch):
         sha = save_receipt(layout.reports, opinions.GROUP, forged).stem
         with pytest.raises(ValueError):
             opinions.replay(layout, sha, base=data)
+
+
+@pytest.mark.parametrize(
+    ("code", "item", "part", "change"),
+    [
+        ("JSON", None, "json", '{"secret":3,"secret":1}'),
+        ("FIELDS", None, "", {"secret": "forbidden"}),
+        ("HEADLINES", None, "", {"items": []}),
+        ("TITLE_ID", None, "items", {"id": 0}),
+        ("LABEL", 1, "items", {"label": "secret"}),
+        ("EVENT_ID", 1, "items", {"event": 2}),
+        ("QUOTE", 1, "items", {"quote": "sensitive private content"}),
+        ("GROUPS", None, "", {"events": []}),
+        ("EVENT", None, "events", {"novelty": "secret"}),
+        ("OPTIONS", None, "events", {"risks": ["secret"]}),
+        ("CHANNELS", None, "events", {"channels": ["收入", "不明确"]}),
+        ("METRICS", None, "", {"support": ["secret"]}),
+    ],
+)
+def test_rejected_text_never_persisted_or_retried(layout, monkeypatch, code, item, part, change):
+    layout.reports.mkdir(exist_ok=True, parents=True)
+    payload = response()
+    if part == "json":
+        text = change
+    else:
+        (payload[part][0] if part else payload).update(change)
+        text = json.dumps(payload)
+    monkeypatch.setattr(deepseek, "credential", lambda _: "synthetic")
+    monkeypatch.setattr(deepseek, "complete", lambda *a, **k: result() | {"content": text})
+    failed = engine.study(layout, batch(), facts(), repo=None, **APPROVED)
+    assert failed["error"] == "VALIDATION" and "result" not in failed
+    assert failed["validation"] == {"code": code, "title": item}
+    raw = json.dumps(read_report(layout.reports, engine.GROUP, failed["sha"]))
+    for token in ("secret", "sensitive private content", "synthetic", "forbidden"):
+        assert token not in raw
+
+    def deny(*args, **kwargs):
+        pytest.fail("no keychain or provider needed for cached failures")
+
+    monkeypatch.setattr(deepseek, "credential", deny)
+    monkeypatch.setattr(deepseek, "complete", deny)
+    assert engine.study(layout, batch(), facts(), repo=None, **APPROVED) == failed
+    preview = engine.prior_submission(layout, batch(), facts())
+    assert preview["validation"] == failed["validation"] and preview["usage"]["total_tokens"] == 15
+    assert preview["sha"] == failed["sha"]
+
+
+def test_preview_recognizes_an_interrupted_claim_without_reading_credentials(layout, monkeypatch):
+    layout.reports.mkdir(exist_ok=True, parents=True)
+
+    def deny(*args, **kwargs):
+        pytest.fail("preview tried to access an external service")
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    assert engine.prior_submission(layout, batch(), facts()) is None
+    monkeypatch.setattr(deepseek, "credential", lambda _: "synthetic")
+    monkeypatch.setattr(deepseek, "complete", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        engine.study(layout, batch(), facts(), repo=None, **APPROVED)
+    monkeypatch.setattr(deepseek, "credential", deny)
+    monkeypatch.setattr(deepseek, "complete", deny)
+    assert engine.prior_submission(layout, batch(), facts()) == {"error": "PENDING"}
+
+
+def test_reject_cross_source_links_with_public_index_only():
+    from ashare_decision_engine.features.research_validation import RejectedEvidence
+
+    news = batch()
+    news["items"][1]["kind"] = "notice"
+    with pytest.raises(RejectedEvidence) as err:
+        events.checked(news, facts(), json.dumps(response()))
+    assert err.value.title == 2 and err.value.issue == "SOURCE"

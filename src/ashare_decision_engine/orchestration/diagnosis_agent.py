@@ -61,6 +61,23 @@ def cached(layout: LakeLayout, news: Row, facts: Row) -> Row | None:
     return None
 
 
+def prior_submission(layout: LakeLayout, news: Row, facts: Row) -> Row | None:
+    """Read only the status of this exact request. Never acquire credentials in preview."""
+    existing = cached(layout, news, facts)
+    if existing:
+        return {
+            "sha": existing["sha"],
+            "error": existing["error"],
+            "validation": existing.get("validation"),
+            "usage": existing.get("usage"),
+        }
+    # A crash after the atomic claim is not permission to submit a second time.
+    key = sha256_bytes(request_body(news, facts))
+    if (layout.reports / _CLAIMS / f"{key}.json").exists():
+        return {"error": "PENDING"}
+    return None
+
+
 def study(
     layout: LakeLayout,
     news: Row,

@@ -12,13 +12,41 @@ const AgentNet = (() => {
     Stories.errors[id];
   const errors = {
     CREDENTIAL: "本机钥匙串尚未授权或密钥未配置，未发送请求。",
-    VALIDATION: "返回内容未通过结构或证据核对。保留本地判断，不自动重试。",
+    VALIDATION: "模型返回未通过核验。保留本地判断，不自动重试。",
     HTTP_401: "DeepSeek 鉴权失败。",
     HTTP_402: "DeepSeek 账户余额不足。",
     HTTP_429: "已达到服务频率限制。",
     PENDING: "本次内容已有提交记录。未重复调用，请核对历史和账单。",
     TRANSPORT: "传输未确认。请先核对账单，不会自动重试。",
   };
+  const checks = {
+    JSON: "没有收到符合要求的 JSON 对象。",
+    FIELDS: "返回结构有额外字段或缺少必要字段。",
+    HEADLINES: "标题列表或条数与输入不一致。",
+    TITLE_ID: "标题编号重复、缺失或超出本次输入范围。",
+    EVENT_ID: "事件没有指向该组第一条标题的编号。",
+    LABEL: "主题或方向不在允许的选项中。",
+    QUOTE: "引文需要连续摘录原题中的 2 至 36 个字符。",
+    SOURCE: "公告与媒体报道被并入了同一事件。",
+    GROUPS: "事件清单与标题归组数量不一致。",
+    EVENT: "事件编号、字段或影响选项不合规。",
+    OPTIONS: "影响、风险或跟踪项不符合可选范围与数量要求。",
+    CHANNELS: "影响科目不能同时选择不明确和具体科目。",
+    METRICS: "佐证或反证的指标引用不符合本次输入约束。",
+  };
+  function receiptText(entry) {
+    const total = entry.usage?.total_tokens;
+    const usage = Number.isSafeInteger(total) && total >= 0
+      ? " 此次回执记录 " + total.toLocaleString("en-US") + " tokens。"
+      : "";
+    if (!entry.error) return "已有通过核验的事件结果，使用原始回执。" + usage;
+    const msg = Object.hasOwn(errors, entry.error) ? errors[entry.error] : "未取得合格结果，使用本地独立判断。";
+    if (entry.error !== "VALIDATION") return msg + usage;
+    const { code, title } = entry.validation || {};
+    const index = Number.isInteger(title) && title >= 1 && title <= 8 ? "第 " + title + " 条标题，" : "";
+    const reason = Object.hasOwn(checks, code) ? index + checks[code] : "回执没有记录具体失败项。";
+    return msg + reason + usage;
+  }
   function identity(id) {
     const r = Stories.get(id);
     return {
@@ -96,6 +124,24 @@ const AgentNet = (() => {
           !/^[a-f0-9]{64}$/.test(r.request)
         )
           return;
+        const headlines = r.public.items
+          .map((e) => `<article>${e.id}　${esc(e.title)}<p>${esc(e.media)} · ${esc(e.source)} · ${esc(e.time)}</p></article>`)
+          .join("");
+        if (r.previous) {
+          delete views[id];
+          const prev = r.previous;
+          if (prev.error) AgentPanel.errors[id] = receiptText(prev);
+          const ref = /^[a-f0-9]{64}$/.test(prev.sha) ? "<code>" + esc(prev.sha) + "</code>" : "";
+          modal(
+            "本次输入已有提交记录",
+            `<div class="lensDocs"><h3>${esc(r.public.name)} · ${esc(id)}</h3>
+            ${tip(esc(receiptText(prev)), prev.error ? "warn" : "")}
+            <p>本次只查看本机记录，未发送请求。相同输入不会重复提交。</p>
+            <details><summary>核对这次输入的 ${r.public.items.length} 条标题</summary>${headlines}</details>
+            ${ref}<div class="agentActions">${button("lensAgentCancel", "返回研究判断", "", "btn")}</div></div>`,
+          );
+          return;
+        }
         views[id] = r.request;
         const f = r.public.facts;
         modal(
@@ -104,7 +150,7 @@ const AgentNet = (() => {
         ${tip("只发送以下公开标题、来源、日期和计算指标。共用一次请求，输出上限 3,600 tokens，按 DeepSeek 账户计费。相同请求有缓存时直接复用。")}
         <h3>${esc(r.public.name)} · ${esc(id)} · ${day(f.closeDay)}</h3>
         <p>财报期末 ${day(f.period)}。${esc([...Object.values(f.positive), ...Object.values(f.adverse)].join("，") || "没有可引用的变化指标")}</p>
-        ${r.public.items.map((e) => `<article>${e.id}　${esc(e.title)}<p>${esc(e.media)} · ${esc(e.source)} · ${esc(e.time)}</p></article>`).join("")}
+        ${headlines}
         <p>模型只解释证据，无法下单或修改分数。Mac 可能弹出钥匙串授权。</p>
         <div class="agentActions">${button("lensAgentPaid", "确认发送并计费一次", id, "btn primary")}${button("lensAgentCancel", "取消", "", "btn")}</div></div>`,
         );
@@ -146,8 +192,7 @@ const AgentNet = (() => {
       c.documents ??= {};
       if (r.documents) c.documents[id] = r.documents;
       else delete c.documents[id];
-      if (r.failure)
-        AgentPanel.errors[id] = errors[r.failure.error] || "未取得合格结果，使用本地独立判断。";
+      if (r.failure) AgentPanel.errors[id] = receiptText(r.failure);
     } catch {
       AgentPanel.errors[id] ??= paid
         ? "请求未确认，请核对本地记录与账单，不自动重试。"
