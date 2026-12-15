@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -301,3 +301,94 @@ def test_same_session_replaces_prior_reviews_before_replaying_new_bundle(layout,
     )
     with pytest.raises(ValueError, match="changed the session"):
         daily._fresh(layout, prior, dict(record), lambda e: None)
+
+
+def supported_stock():
+    c = stock()
+    days = [(THROUGH - timedelta(days=n)).isoformat() for n in reversed(range(20))]
+    c["market"]["days"] = days
+    c["details"][SYMBOL].update(
+        trade_date=DAY,
+        days=days,
+        bars=dict.fromkeys(days),
+        flow=dict.fromkeys(days[-5:]),
+        conflicts={},
+        withheld=[],
+        status="PARTIAL",
+    )
+    c["reports"][SYMBOL]["activity"].update(orders=0.0, participation=0, marginChange=0.0)
+    return c
+
+
+@pytest.mark.parametrize("key", ["orders", "participation", "marginChange"])
+def test_recovered_rate_never_hides_loss_of_a_verified_activity(key):
+    before = supported_stock()
+    after = deepcopy(before)
+    after["sources"][0]["error"] = None
+    after["reports"][SYMBOL]["activity"][key] = None
+    run = {}
+    assert not late.improves(before, after, run)
+    assert run["lostActivity"] == [f"{SYMBOL}/{key}"]
+    assert late.reusable_reviews(after) == {}
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"disclosures": None},
+        {"conflicts": {"close_cny": 1}},
+        {"withheld": ["amount_cny"]},
+        {"status": "CONFLICT"},
+        {"trade_date": "2025-05-05"},
+        {"days": [DAY]},
+        {"bars": {}},
+        {"flow": {}},
+        {"fields": {"close_cny": {"support": ["x", "x"]}}},
+    ],
+)
+def test_incomplete_or_mismatched_review_must_be_retried(override):
+    c = supported_stock()
+    c["details"][SYMBOL].update(override)
+    assert not late.reusable_reviews(c)
+
+
+def test_late_market_repair_replays_complete_review_but_uses_new_context(layout, monkeypatch):
+    old = archive() | {"center": supported_stock()}
+    c = deepcopy(old["center"])
+    c["panel"] = NEXT
+    c["sources"][0]["error"] = None
+    c["research"] = {}
+    run = dict(through=DAY, target="2025-04", lateCheck=late.VERSION, force=False, gaps={})
+    monkeypatch.setattr(market, "capture", lambda *a, **kw: NEXT)
+    monkeypatch.setattr(
+        market,
+        "load_panel",
+        lambda *a: SimpleNamespace(
+            day=DAY, days=c["market"]["days"], digest=NEXT, clocks=c["sources"]
+        ),
+    )
+
+    def compose(_layout, **kwargs):
+        assert kwargs["reviews"] == ["detail"] and kwargs["panel"] == NEXT
+        if kwargs.get("contexts"):
+            assert kwargs["contexts"] == ["new-context"]
+            r = deepcopy(old["center"]["research"][SYMBOL])
+            r["sha"] = "new-context"
+            return {**old, "center": {**c, "research": {SYMBOL: r}}}
+        return {**old, "center": c}
+
+    def context(_layout, base, symbol):
+        assert base["center"]["panel"] == NEXT
+        yield dict(stage="FINAL", symbol=symbol, receipt="new-context")
+
+    monkeypatch.setattr(daily, "compose", compose)
+    monkeypatch.setattr(daily, "collect_context", context)
+    monkeypatch.setattr(daily, "detail_events", lambda *a: pytest.fail("unexpected quote call"))
+    stage = daily._fresh(layout, old, run, lambda _: None)
+    result = daily._enrich(layout, stage, 1, None, lambda _: None, repeat=[SYMBOL])["center"]
+    assert late.improves(old["center"], result, run)
+    assert run["retainedReviews"] == {SYMBOL: "detail"} and not run["attemptedReviews"]
+    assert run["attemptedContexts"] == {SYMBOL: "new-context"}
+    assert not run["lostActivity"]
+    result["details"][SYMBOL]["sha"] = "wrong"
+    assert not late.improves(old["center"], result, run)

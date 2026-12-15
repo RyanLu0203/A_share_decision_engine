@@ -89,7 +89,11 @@ def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
             raise ValueError("same-session refresh would lose market evidence")
     if recheck and not same:
         raise ValueError("late observation changed the session window")
-    if not same or recheck:
+    if recheck:
+        retained = diagnosis_recheck.reusable_reviews(old)
+        run["retainedReviews"] = retained
+        args["reviews"] = sorted(retained.values())
+    elif not same:
         args["reviews"] = []
     if panel.digest != old["panel"] or recheck:
         for name in ("contexts", "sentiments", "agents", "documents"):

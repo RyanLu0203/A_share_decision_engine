@@ -9,7 +9,7 @@ from ashare_decision_engine.features.entry_conditions import RULES
 from ashare_decision_engine.orchestration.diagnosis_market import SHANGHAI
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 
-VERSION = "late-close-review.v1"
+VERSION = "late-close-review.v2"
 # Shanghai time. 17:30 is ChinaBond's stated publication time. The other
 # checkpoints are local retry limits, not publication guarantees.
 CHECKPOINTS = ((0, time(17, 30)), (0, time(19, 30)), (0, time(22)), (1, time(8)))
@@ -33,7 +33,7 @@ def missing(center: Row, *, late_only: bool = False) -> set[str]:
     for symbol in scope(center):
         detail = center["details"].get(symbol, {})
         close = detail.get("fields", {}).get("close_cny", {})
-        if len(close.get("support", [])) < RULES["minCloseSources"]:
+        if len(set(close.get("support", []))) < RULES["minCloseSources"]:
             gaps.add(f"{symbol}/close")
         if len(detail.get("bars", {})) < 20:
             gaps.add(f"{symbol}/amount")
@@ -46,6 +46,33 @@ def missing(center: Row, *, late_only: bool = False) -> set[str]:
         if center["reports"][symbol]["activity"]["marginChange"] is None:
             gaps.add(f"{symbol}/margin")
     return gaps
+
+
+# These are independent public inputs. A gain in one must not mask losing another.
+_ACTIVITY = ("participation", "marginChange", "orders")
+
+
+def reusable_reviews(center: Row) -> dict[str, str]:
+    """Pin complete same-session reviews; contexts remain bound to the new panel."""
+    result = {}
+    market = center["market"]
+    for symbol, review in center["details"].items():
+        activity = center["reports"][symbol]["activity"]
+        support = review["fields"].get("close_cny", {}).get("support", [])
+        if (
+            all(activity.get(k) is not None for k in _ACTIVITY)
+            and len(set(support)) >= RULES["minCloseSources"]
+            and review["trade_date"] == market["day"]
+            and review["days"] == market["days"][-20:]
+            and len(review["bars"]) == 20
+            and len(review["flow"]) == 5
+            and review["disclosures"] is not None
+            and not review["conflicts"]
+            and not review["withheld"]
+            and review["status"] in {"COMPLETE", "PARTIAL"}
+        ):
+            result[symbol] = review["sha"]
+    return result
 
 
 def next_check(
@@ -84,10 +111,19 @@ def next_check(
 def improves(old: Row, fresh: Row, run: Row) -> bool:
     """Keep a trace of every attempt. Promote only a strict reduction in missing inputs."""
     before, after = missing(old), missing(fresh)
+    retained = run.get("retainedReviews", {})
+    losses = [
+        f"{symbol}/{key}"
+        for symbol in scope(old)
+        for key in _ACTIVITY
+        if old["reports"][symbol]["activity"].get(key) is not None
+        and fresh.get("reports", {}).get(symbol, {}).get("activity", {}).get(key) is None
+    ]
     run.update(
+        lostActivity=losses,
         missingBefore=sorted(before),
         missingAfter=sorted(after),
-        attemptedReviews={k: v["sha"] for k, v in fresh["details"].items()},
+        attemptedReviews={k: v["sha"] for k, v in fresh["details"].items() if k not in retained},
         attemptedContexts={k: v["sha"] for k, v in fresh.get("research", {}).items()},
     )
     if (
@@ -96,6 +132,8 @@ def improves(old: Row, fresh: Row, run: Row) -> bool:
         or not set(scope(old)) <= set(scope(fresh))
         or old["market"]["quoted"] > fresh["market"]["quoted"]
         or old["market"]["complete"] > fresh["market"]["complete"]
+        or any(fresh["details"].get(k, {}).get("sha") != v for k, v in retained.items())
+        or losses
         or not after < before
     ):
         return False
