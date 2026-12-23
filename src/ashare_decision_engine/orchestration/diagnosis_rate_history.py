@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from ashare_decision_engine.data.providers import chinabond_publication as chinabond
 from ashare_decision_engine.data.providers import public_rates
 from ashare_decision_engine.data.research_review import validate_projection
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
@@ -49,6 +50,89 @@ def _read(provider: str, days: list[str]) -> Row:
     )
 
 
+def publication(
+    day: str, pages: list[Row], *, started: datetime, observed: datetime, mode: str
+) -> Row:
+    """A dated verification, never a claim of seeing the close at publication time."""
+    if (
+        mode not in ("DIRECT_PUBLIC_TABLES", "RECHECKED_PUBLIC_TABLES")
+        or not chinabond.release(day) <= started <= observed <= datetime.now(UTC)
+        or not isinstance(pages, list)
+        or len(pages) != 2
+    ):
+        raise ValueError("invalid publication scope or clock")
+    for url, page in zip(chinabond.TENORS, pages, strict=True):
+        if not isinstance(page, dict) or page.get("endpoint") != url:
+            raise ValueError("wrong publication endpoint")
+    failed = [p for p in pages if "error" in p]
+    values = {}
+    error = None
+    if failed:
+        if mode != "DIRECT_PUBLIC_TABLES" or any(
+            set(p) != {"endpoint", "error"} or p["error"] not in ("UNAVAILABLE", "INVALID")
+            for p in failed
+        ):
+            raise ValueError("unexpected publication failure")
+        error = "INVALID" if any(p["error"] == "INVALID" for p in failed) else "UNAVAILABLE"
+    else:
+        try:
+            values[day] = chinabond.project(pages, day)
+        except ValueError:
+            if mode != "DIRECT_PUBLIC_TABLES":
+                raise
+            error = "INVALID"
+    return dict(
+        version=VERSION,
+        provider="chinabond",
+        endpoint=chinabond.CN,
+        started=started.isoformat(),
+        observed=observed.isoformat(),
+        days=[day],
+        publication=dict(mode=mode, tables=pages),
+        values=values,
+        error=error,
+        **PERMISSIONS,
+    )
+
+
+def try_publication(reports: Path, day: str, emit: Callable[[Row], None]) -> Row | None:
+    """The current table rolls daily. Do not request it for historical gaps."""
+    started = datetime.now(UTC)
+    if not chinabond.release(day) <= started < chinabond.release(day) + timedelta(days=1):
+        return None
+    pages = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {pool.submit(chinabond.fetch, url, day): url for url in chinabond.TENORS}
+        for job in as_completed(jobs):
+            url = jobs[job]
+            try:
+                page = job.result()
+            except Exception as exc:
+                page = dict(
+                    endpoint=url, error="INVALID" if isinstance(exc, ValueError) else "UNAVAILABLE"
+                )
+            pages[url] = page
+            emit(
+                dict(
+                    stage="CURVE_PREVIEW" if "error" not in page else "FAILED",
+                    provider="chinabond",
+                    day=day,
+                    source=page,
+                    provisional="error" not in page,
+                )
+            )
+    record = publication(
+        day,
+        [pages[url] for url in chinabond.TENORS],
+        started=started,
+        observed=datetime.now(UTC),
+        mode="DIRECT_PUBLIC_TABLES",
+    )
+    row = load(reports, save_receipt(reports, GROUP, record).stem)
+    emit({"stage": "SUPPLEMENT", "source": row})
+    return None if row["error"] else row
+
+
 def load(reports: Path, sha: str) -> Row:
     record = read_report(reports, GROUP, sha)
     source = record["provider"]
@@ -59,9 +143,21 @@ def load(reports: Path, sha: str) -> Row:
         raise ValueError("official fixing did not replay from public source")
     days = record["days"]
     beginning = _clock(record["started"])
+    endpoint = public_rates.ENDPOINTS[source]
+    if "publication" in record:
+        proof = record["publication"]
+        if len(days) != 1 or record != publication(
+            days[0],
+            proof["tables"],
+            started=beginning,
+            observed=_clock(record["observed"]),
+            mode=proof["mode"],
+        ):
+            raise ValueError("publication does not replay")
+        endpoint = chinabond.CN
     if (
         record["version"] != VERSION
-        or record["endpoint"] != public_rates.ENDPOINTS[source]
+        or record["endpoint"] != endpoint
         or not beginning <= _clock(record["observed"])
         or any(record.get(k) is not False for k in PERMISSIONS)
         or not days
