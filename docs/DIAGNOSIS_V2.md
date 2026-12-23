@@ -66,7 +66,7 @@ flowchart TB
 | 采集 | `data/providers`、`orchestration/diagnosis_detail.py`、`diagnosis_context.py` | Python、HTTPX、有界并发与隔离的 BaoStock 查询。腾讯、新浪、东方财富、交易所、巨潮、中债、美国财政部分工。早到先预览，最终依据日期、质量和一致性逐字段选取。每次保留供应方、接口、数据日、取数时间、错误或有效证据。 |
 | 存储 | `storage`、`reporting/diagnosis_evidence.py`、`diagnosis_diary.py` | PostgreSQL 保存运行索引。月度数据仓库使用不可变 Parquet 和 DuckDB。日线、财报、PDF、判断和实验按内容摘要归档。账户按顺序写入独立、不可覆盖的本地事件文件。 |
 | 连续更新 | `orchestration/diagnosis_daily.py`、`diagnosis_continuity.py`、`diagnosis_recheck.py`、`diagnosis_rate_history.py`、`diagnosis_workspace.py` | 上海时间 15 点 30 分划日，深交所和 BaoStock 日历核对。只换入已结束的月份。按当前 61 日窗口查缺，默认一次最多追补 10 日。迟到资料与当日原始决策分开。 |
-| 财务和量化 | `features/entry_conditions.py`、`diagnosis_enterprise.py`、`diagnosis_confirmation.py` | 价值、择时分开。季报及财务风险、年度企业价值、现金流、资本回报逐项呈现。仅精确并通过核对的 20 日成交额可补入原评分。 |
+| 财务和量化 | `features/entry_conditions.py`、`diagnosis_enterprise.py`、`diagnosis_confirmation.py`、`orchestration/diagnosis_orders.py` | 价值、择时分开。季报及财务风险、年度企业价值、现金流、资本回报逐项呈现。补入择时计算的 20 日成交额与五日大单须独立通过核对。 |
 | 行情和技术 | `features/diagnosis_prices.py`、`diagnosis_zones.py`、`diagnosis_band_audit.py` | 前复权、原始价、量额拆分，历史位置冻结，Wilder ATR 与 ADX、方向指标、OBV、成交均价和相对强度。价格与量额缺口分开处理。 |
 | 新闻与风控 | `features/event_research.py`、`agent_diagnosis.py`、`research_dossier.py`、`reporting/diagnosis_opinions.py` | 四个逻辑角色。模型对受限输入生成结构化结果。本机复核引文、去重、主体、金额、公告和风险，输出五种状态。 |
 | 研究验证 | `scripts/diagnosis_study.py`、`diagnosis_timing.py`、`diagnosis_enterprise_plans.py`、`diagnosis_band_study.py` | 只读历史库、逐日账户重放、同池估值比较、配对差与技术区间事件检验。验证文件摘要、月度复利和基准逐日一致性。 |
@@ -93,7 +93,8 @@ flowchart TB
 ### 01　时间、来源和缺口
 
 - 每次同时保留资料所属日和实际观察时间。入库要检查证券、币种、量纲、日期、重复记录、价格关系和多源差异。缺失不补零，争议不按返回先后选择。相同请求合并，支持从已有证据恢复。对已核实的同一收盘日，只用能减少缺项且没有损失原证据的版本更新。
-- 收盘后若仍待确认，按北京时间 17 点 30 分、19 点 30 分、22 点与次日 8 点分段复核。首个时点参考[中债收益率曲线](https://yield.chinabond.com.cn/cbweb-mn/pgxh/pgxhIndex)，其余是本项目的重试安排。网页可见时每分钟向本机询问，核对进行中只查进度。离开页面后停止发起新检查。手动「核对缺口」有五分钟冷却，不能绕过交易日或发布时间。
+- 收盘后若仍待确认，按北京时间 17 点 30 分、19 点 30 分、22 点与次日 8 点分段复核。首个时点参考[中债收益率曲线](https://yield.chinabond.com.cn/cbweb-mn/pgxh/pgxhIndex)，其余是本项目的重试安排。网页可见时每分钟向本机询问，核对进行中只查进度。离开页面后停止发起新检查。版本切换前先读取公开版本号。空闲的搜索页和更新页自动载入新数据，正在查看个股、编辑笔记或输入搜索内容时保留现场。手动「核对缺口」有五分钟冷却，不能绕过交易日或发布时间。
+- 五日大单缺失会进入核对清单。联网更新和个股深查会尝试[东方财富个股资金流向](https://data.eastmoney.com/zjlx/002236.html)的完整日表，按原始收盘价、日期、市场和代码核对五个交易日。解析时只接受预期的单个数据对象。主力净额与大单加超大单、主力净额加中小单的差额分别容许 1 元舍入误差，任意单项净额不能超过该日成交额。整段核验后按五日主力净额之和除以成交额之和计算。该字段反映供应商的订单规模划分，不能识别机构身份。网络断开时只复用同一股票同一窗口的有效凭证，记录来源及实际核验时间。过往已留存的原始响应在重新核验时取得新时间，不回填成当时已知。原始归档和已经保存的判断不变。
 - 历史利率严格按同一发布方和同一日期核对，可从已验证的旧凭证恢复。中债 1 年和 10 年曲线与[东方财富十年期辅助观测](https://data.eastmoney.com/cjsj/zmgzsyl.html)分列。辅助源须满足十年期减两年期与利差一致。十年期重叠值允许 0.005 个百分点的舍入差，相关判断日超差暂停模拟。只有辅助值时权重仍为零。美国利率按美国发布日记录。
 - 归档是逐次事实快照。有限历史窗口以外的日期、缺乏精确除权证据、尚未发布的当日成交额和不确定的融资资格都不能从相邻值推演。对照实验中的历史时点与当前重建日分开。
 

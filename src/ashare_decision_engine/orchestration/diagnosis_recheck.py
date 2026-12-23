@@ -42,6 +42,8 @@ def missing(center: Row, *, late_only: bool = False) -> set[str]:
             gaps.add(f"{symbol}/confirmation")
         if facts and facts.get("coverage", 0) < 61:
             gaps.add(f"{symbol}/adjustment")
+        if "flow" in detail and len(detail["flow"]) < 5:
+            gaps.add(f"{symbol}/orders")
         # Dated financing may be structurally unavailable. It can block a downgrade
         # but shouldn't cause retries every evening by itself.
         if late_only:

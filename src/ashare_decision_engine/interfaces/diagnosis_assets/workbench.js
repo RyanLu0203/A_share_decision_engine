@@ -33,9 +33,21 @@ const Desk=(()=>{
       ${button("lensJump","EV / EBITDA　<b>"+(exists(e?.multiple)?EquityReview.times(e.multiple):"待核")+"</b>","enterprise","link")}
       ${button("lensJump",evidence?"事件核对　<b>"+evidence.eventCount+" 组</b>":"研究判断","agent","link")}
       ${row?.confirmation?.status==="CONFIRMED"?'<small>20 日成交额已补核</small>':row?.confirmation?.status==="PROVISIONAL"?'<small>量额暂估，未计分</small>':""}
+      ${row?.confirmation?.orders?.status==="CONFIRMED"?'<small>5 日大单已补核</small>':""}
       <div class="actions">${live?button("deskPaper","记入跟踪","WATCH|"+id,"btn secondary"):""}
       ${eligible?button("deskPaper","模拟买入","BUY|"+id,"btn primary"):
         live&&w.fresh&&!w.curve?.conflicts.length&&row?.result.state==="PAPER"?button("lensAgentSave","保存判断以登记模拟","","btn secondary"):go("paper","模拟账户 →")}</div></div>`;
+  }
+  function flowDetail(id){
+    const item=w.reviews[id]?.confirmation?.orders;
+    if(!item) return (w.reviews[id]?.confirmedReport?.activity?.flowSessions===5?"5 日原始":"待核");
+    const label={MISSING:"待核",INCOMPLETE:"量价待核",DISPUTED:"数据冲突",MATCH:"5 日相符",CONFIRMED:"5 日补核"};
+    const title=label[item.status]||"待核";
+    const rows=item.values?item.days.map(d=>[day(d),esc(item.values[d].close_cny),num(Number(item.values[d].main_net_cny))]):[];
+    return '<details><summary>'+esc(title)+'</summary><p>东方财富 · '+esc(clock(item.observed))+
+      (item.origin==="RECHECKED_RESPONSE"?" · 已存响应复核":" · 联网核对")+'</p>'+
+      (rows.length?table(["交易日","收盘价","大单与超大单净额（元）"],rows):"")+
+      '<p>'+esc(item.page)+'</p><code>'+esc(item.endpoint)+'</code><code>'+esc(item.sha)+'</code></details>';
   }
   function yieldTable(){
     const curve=w.curve;
@@ -59,7 +71,7 @@ const Desk=(()=>{
     const records=Object.keys(c.research||{}).map(k=>{
       const v=c.research[k], r=w.reviews[k], p=v.prices, docs=c.documents?.[k]?.sources||[];
       return [button("stock",esc(U.byId.get(k)?.name||k),k,"link"),num(p?.coverage),p?.amount20?.provisional?"暂估":p?.amount20?.median?"已核对":"待核",
-          num(v.news?.items.length),num(r?.dossier?.eventCount),docs.filter(x=>!x.error).length+" / "+docs.length,button("stock","打开诊断",k,"link")];
+          flowDetail(k),num(v.news?.items.length),num(r?.dossier?.eventCount),docs.filter(x=>!x.error).length+" / "+docs.length,button("stock","打开诊断",k,"link")];
     });
     return `<div class="deskHeading"><div><small>本机资料　/　北京时间</small><h1>更新记录</h1>
       <p>最近收盘 ${day(c.market.day)}　·　工作台生成 ${esc(clock(w.asOf))}</p></div>
@@ -77,7 +89,8 @@ const Desk=(()=>{
       </section>
       <section class="panel deskPanel"><h2>个股数据与年报</h2>
       ${metrics([["有效行情",num(c.market.quoted)],["完整趋势",num(c.market.complete)],["季报可用",num(c.quarterly?.complete)],["融资资料",num(c.funding?.complete)]])}
-      ${records.length?table(["个股","复权日 K","20 日量额","标题","事件","公告核对",""],records):""}
+      ${records.length?table(["个股","复权日 K","20 日量额","五日大单","标题","事件","公告核对",""],records):""}
+      <p class="deskSub">五日大单按供应商划分的成交规模统计，不能识别买卖方身份。点开补核记录可看逐日净额与来源。</p>
       <p>已核对公告 ${doc.filter(x=>!x.error).length} / ${doc.length} 份。同行倍数有效 ${num(e?.peerCoverage)} 只。年报缺项和金融行业单独标记，不以零替代。</p>
       ${e?`<details><summary>东方财富 F10 · 年报表名与采集记录</summary>${table(["数据表","行数","时间","状态"],e.sources.map(x=>[esc(x.table),num(x.rows),esc(clock(x.observed)),esc(x.error||"已采集")]))}
       <p>${esc(e.sources[0]?.endpoint)}</p><code>${esc(e.sha)}</code></details>`:""}

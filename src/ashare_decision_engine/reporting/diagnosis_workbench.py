@@ -15,6 +15,7 @@ from ashare_decision_engine.orchestration import (
 from ashare_decision_engine.orchestration import (
     diagnosis_enterprise as ev,
 )
+from ashare_decision_engine.orchestration import diagnosis_orders as orders
 from ashare_decision_engine.orchestration import (
     diagnosis_recheck as late,
 )
@@ -123,6 +124,14 @@ def _reports(layout: LakeLayout, record: Row, data: Row, *, verify: bool) -> Row
     )
     if curve and datetime.fromisoformat(curve["observed"]) > now:
         raise ValueError("later secondary yield observation")
+    windows = {}
+    for sym, key in record.get("orders", {}).items():
+        if sym not in center.get("research", {}):
+            raise ValueError("unknown order history")
+        window = orders.load(root, sym, center["market"]["days"][-5:], key)
+        if datetime.fromisoformat(window["observed"]) > now:
+            raise ValueError("later order history")
+        windows[sym] = window
     layer = dict(
         version=VERSION,
         seed=record["seed"],
@@ -134,6 +143,7 @@ def _reports(layout: LakeLayout, record: Row, data: Row, *, verify: bool) -> Row
         study=research,
         curve=curve,
         confirmTurnover=True,
+        orders=windows,
         gaps=sorted(late.missing(center)),
         nextCheck=record["nextCheck"],
         fresh=record["fresh"],
@@ -165,7 +175,17 @@ def compose(layout: LakeLayout, seed: str, digest: str, *, verify: bool = False)
             k: item[k]
             for k in ("detail", "context", "result", "confirmedReport", "confirmation", "dossier")
         }
-    data["workbench"]["reviews"] = checks
+    desk = data["workbench"]
+    recovered = {
+        f"{sym}/orders"
+        for sym, review in checks.items()
+        if review["confirmation"].get("orders", {}).get("status") == "CONFIRMED"
+        and review["confirmedReport"]["activity"]["orders"] is not None
+    }
+    desk["gaps"] = sorted(set(desk["gaps"]) - recovered)
+    if not (late.missing(center, late_only=True) - recovered):
+        desk["nextCheck"] = None
+    desk["reviews"] = checks
     return data
 
 

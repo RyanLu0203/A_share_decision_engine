@@ -101,6 +101,14 @@ def bind_for_replay(reports: Path, data: Row, record: Row) -> Row:
         if record.get("yieldCheck")
         else None
     )
+    windows = {}
+    if check := record.get("confirmation", {}).get("orders"):
+        from ashare_decision_engine.orchestration import diagnosis_orders
+
+        symbol = record["symbol"]
+        windows[symbol] = diagnosis_orders.load(
+            reports, symbol, data["center"]["market"]["days"][-5:], check["sha"]
+        )
     sha = record["dossier"]["enterprise"]
     enterprise = diagnosis_enterprise.load(reports, data, sha) if sha else None
     return {
@@ -109,6 +117,7 @@ def bind_for_replay(reports: Path, data: Row, record: Row) -> Row:
             "enterprise": enterprise,
             "confirmTurnover": "confirmation" in record,
             "curve": curve,
+            "orders": windows,
             "continuity": status,
         },
     }

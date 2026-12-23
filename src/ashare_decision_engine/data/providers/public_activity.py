@@ -32,7 +32,7 @@ def _unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _get(provider: str, params: dict[str, str]) -> Any:
+def _get(provider: str, params: dict[str, str], *, referer: str | None = None) -> Any:
     import httpx
 
     deadline = monotonic() + 6
@@ -43,7 +43,7 @@ def _get(provider: str, params: dict[str, str]) -> Any:
                 "GET",
                 ENDPOINTS[provider],
                 params=params,
-                headers={"Referer": DOCUMENTATION[provider]},
+                headers={"Referer": referer or DOCUMENTATION[provider]},
             ) as response,
         ):
             response.raise_for_status()
@@ -52,6 +52,18 @@ def _get(provider: str, params: dict[str, str]) -> Any:
                 if monotonic() > deadline or len(raw) + len(chunk) > 524288:
                     raise ValueError("activity payload exceeds limit")
                 raw.extend(chunk)
+        if "cb" in params:
+            # The public stock history page wraps JSON in one named callback.
+            # Treat the payload as data only. Never execute script, strip arbitrary
+            # arguments or accept additional statements.
+            callback = params["cb"]
+            if provider != "eastmoney_flow" or callback != "ashareTable":
+                raise ValueError("unknown response wrapper")
+            prefix = (callback + "(").encode("ascii")
+            raw = raw.strip()
+            if not raw.startswith(prefix) or not raw.endswith(b");"):
+                raise ValueError("invalid response wrapper")
+            raw = raw[len(prefix) : -2]
         return json.loads(raw, parse_float=Decimal, object_pairs_hook=_unique)
     except (httpx.HTTPError, json.JSONDecodeError, UnicodeError, RecursionError, InvalidOperation):
         raise ValueError("public activity source unavailable or invalid") from None

@@ -16,13 +16,19 @@ const DeskOnline=(()=>{
     $$(".deskLive").forEach(el=>{
       el.innerHTML=esc(state)+"　"+esc(extra)+(stopped?button("deskReload","载入新版","","link"):"");
     });
-    $$('[data-action="deskRefresh"]').forEach(el=>{el.disabled=active||!!progress?.busy;});
+    $$('[data-action="deskRefresh"]').forEach(el=>{el.disabled=stopped||active||!!progress?.busy;});
     if(stopped&&!$("#deskReloadBanner")) $("#content").insertAdjacentHTML("afterbegin",`<div class="deskStatus" id="deskReloadBanner">有更新可用，当前数据已归档。 ${button("deskReload","载入最新数据","","link")}</div>`);
   }
   async function check(manual=false){
     if (active||document.hidden||stopped) return;
     active=true;clearTimeout(timer);paint();
     try {
+      // Probe the public revision first. A completed refresh rotates the private page token.
+      const probe=await fetch("/",{method:"HEAD",cache:"no-store"});
+      if(!probe.ok) throw Error();
+      const current=probe.headers.get("X-Research-Workspace");
+      if(current && current!==D.workbench.sha){stopped=true;return;}
+      if(document.hidden)return;
       const r=await fetch("/local/refresh",{method:"POST",headers:{...headers,"X-Repair":manual?"1":"0"}});
       if (r.status===403) stopped=true;
       if(!r.ok) throw Error();

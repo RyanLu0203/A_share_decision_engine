@@ -134,6 +134,8 @@ def submit(
             not opinion
             or not workbench.get("fresh", False)
             or curve.get("conflicts")
+            or opinion.get("confirmation", {}).get("orders", {}).get("sha")
+            != workbench.get("orders", {}).get(sym, {}).get("sha")
             or opinion.get("yieldCheck") != curve.get("sha")
             or (
                 curve

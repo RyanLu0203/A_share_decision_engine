@@ -93,6 +93,11 @@ class Workbench:
     def _server(self, key: str) -> tuple[Row, ASGIApp]:
         record = ws.load(self.layout.reports, self.seed, key)
         data = desk.compose(self.layout, self.seed, key)
+        # Confirmed supplemental receipts may have closed the last retryable gap.
+        record = {
+            **record,
+            "nextCheck": data.get("workbench", {}).get("nextCheck", record.get("nextCheck")),
+        }
         server = create_center(
             self.layout,
             record["current"],

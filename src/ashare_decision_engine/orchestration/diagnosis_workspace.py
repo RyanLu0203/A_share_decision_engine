@@ -19,6 +19,7 @@ from ashare_decision_engine.orchestration import (
 from ashare_decision_engine.orchestration import (
     diagnosis_market as market,
 )
+from ashare_decision_engine.orchestration import diagnosis_orders as orders
 from ashare_decision_engine.orchestration import (
     diagnosis_recheck as late,
 )
@@ -165,6 +166,7 @@ def acquire(
     )
     enterprise = ev.current(layout.reports, data, enabled, emit)
     documents = _documents(layout.reports, center, enabled, emit)
+    windows = orders.resolve(layout.reports, center, enabled, emit)
     audit = events.audit(layout, center["panel"], datetime.now(UTC))
     row = dict(
         version=VERSION,
@@ -184,6 +186,7 @@ def acquire(
         nextCheck=next_check.isoformat() if next_check else None,
         fresh=fresh,
         documents=documents,
+        orders=windows,
         enterprise=enterprise["sha"] if enterprise else None,
         newsAudit=audit["sha"],
         curve=curve,

@@ -76,6 +76,12 @@ test("foreground pulse cannot trigger analysis or send opinions, positions or no
     window:{addEventListener:(k,f)=>{listeners[k]=f}},$$:()=>[],esc:String,
     clearTimeout(){}, setTimeout(){},
     fetch:async(path,options)=>{
+      if(path==="/"){
+        assert.equal(options.method,"HEAD");
+        assert.equal(options.headers,undefined);
+        assert.equal(options.cache,"no-store");
+        return {ok:true,headers:{get:()=>"desk"}};
+      }
       calls.push({path,options});
       return {ok:true,json:async()=>({workspace:"desk",busy:false})};
     },
@@ -91,4 +97,29 @@ test("foreground pulse cannot trigger analysis or send opinions, positions or no
   assert.equal(calls.length,2);
   assert.deepEqual(calls.map(x=>x.options.headers["X-Repair"]),["0","1"]);
   assert.ok(calls.every(x=>x.path==="/local/refresh" && x.options.method==="POST" && !x.options.body));
+});
+
+test("a rotated workspace is detected without sending the old token or disturbing a draft",async()=>{
+  for (const editing of [true,false]) {
+    let loads=0, banner="", calls=0;
+    const online=component("workbench_online","DeskOnline",{
+      D:{session:"private",workbench:{sha:"old"}},document:{hidden:false,addEventListener(){}},
+      S:{page:"find"},window:{addEventListener(){}},location:{reload(){loads++;}},
+      $$:()=>[], $:s=>s==="#content"?{insertAdjacentHTML:(p,t)=>banner=t}:s==="#detail"?{open:false}:s==="#global"?{value:editing?"半导体":""}:null,
+      AgentPanel:{busy:{}},esc:String,button:()=>"更新",
+      clearTimeout(){},setTimeout(){throw Error("must stop");},
+      fetch:async(path,opts)=>{
+        calls++;
+        assert.equal(path,"/");
+        assert.equal(opts.method,"HEAD");
+        assert.equal(opts.headers,undefined);
+        return {ok:true,headers:{get:k=>k==="X-Research-Workspace"?"new":null}};
+      },
+    });
+    await online.check();
+    await online.check(true);
+    assert.equal(calls,1);
+    assert.equal(loads,editing?0:1);
+    assert.equal(banner.includes("deskReloadBanner"),editing);
+  }
 });

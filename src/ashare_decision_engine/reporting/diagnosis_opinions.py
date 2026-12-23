@@ -111,10 +111,25 @@ def _opinion(
         from ashare_decision_engine.features import diagnosis_confirmation
 
         projected, log = diagnosis_confirmation.complete(center, symbol, detail, context)
-        if log["added"]:
+        if window := data["workbench"].get("orders", {}).get(symbol):
+            from ashare_decision_engine.orchestration import diagnosis_orders
+
+            projected, status = diagnosis_orders.apply(center, symbol, projected, window)
+            log["orders"] = status
+        if log["added"] or log.get("orders", {}).get("status") == "CONFIRMED":
             report = inspect_stock(data, stock, projected)
+        if log.get("orders", {}).get("status") == "DISPUTED":
+            report = {
+                **report,
+                "gaps": report["gaps"] + ["五日大单金额或收盘价与其他记录不一致"],
+                "state": report["state"]
+                if report["state"] in {"SPECIAL", "VETO"}
+                else "UNVERIFIED",
+            }
         confirmation = dict(confirmation=log, confirmedReport=report)
     clocks = [center["observed"]]
+    if sample := confirmation.get("confirmation", {}).get("orders"):
+        clocks.append(sample["observed"])
     if curve := data.get("workbench", {}).get("curve"):
         clocks.append(curve["observed"])
         confirmation["yieldCheck"] = curve["sha"]
