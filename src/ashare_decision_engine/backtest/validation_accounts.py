@@ -91,6 +91,8 @@ class Ledger:
             qty = self.book.shares[c]
             if r["state"] == "VETO":
                 self.intent.stopped.add(c)
+                # A veto overrides a pending technical entry immediately, including its display.
+                self.intent.waiting.discard(c)
                 if qty:
                     desired[c] = 0
                     why[c] = "COMMON_VETO"

@@ -352,9 +352,18 @@ def test_build_and_replay_public_evidence_without_models_or_network(tmp_path, mo
     prices = {sym: dict(close=1200, meanAmount=1000, ordinary=True) for sym in ids}
     monkeypatch.setattr(validation_quotes, "capture", lambda *a: {s: "quotes" for s in ids})
     monkeypatch.setattr(validation_quotes, "read", lambda *a: ({day: prices}, {}))
-    monkeypatch.setattr(
-        policy, "technical", lambda *a: dict(available=True, enter=False, exit=False)
+    from ashare_decision_engine.features.diagnosis_zones import evaluate_prices
+
+    history = dict(
+        adjusted=[[d, 12, 12, 12, 12] for d in days],
+        trades={d: dict(shares=100) for d in days},
+        factors=dict.fromkeys(days, 1.0),
+        coverage=len(days),
+        provisional=[],
+        asOf=day,
     )
+    for context in contexts.values():
+        context.update(prices=history, zones=evaluate_prices(history, center["market"]))
     verdict = dict(state="WAIT", veto=[], gaps=[], waiting=[], newsWeight=0)
 
     def inspect(layout, data, **kwargs):

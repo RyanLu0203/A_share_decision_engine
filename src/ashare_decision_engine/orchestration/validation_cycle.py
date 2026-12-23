@@ -30,6 +30,7 @@ from ashare_decision_engine.storage._decision_snapshot_io import (
 from ashare_decision_engine.storage.layout import LakeLayout
 
 _REASONS = {
+    "technical evidence mismatch": "量价、均线或支撑压力区未通过独立复算。本次信号暂不登记。",
     "a fresh monthly public archive is required": "月度估值资料已过期。需要新一期公开月报。",
     "monthly C formation revised": "同一形成日的 C 组基础数据发生变化。保留原名单。",
     "stale workspace": "工作台行情日期早于现有记录。",
