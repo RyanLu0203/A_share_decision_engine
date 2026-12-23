@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from ashare_decision_engine.backtest import validation_plan as rules
 from ashare_decision_engine.backtest.validation_regime import resolve
 from ashare_decision_engine.data.quote_review import check_eod
-from ashare_decision_engine.features import validation_technical
+from ashare_decision_engine.features import validation_adjustments, validation_technical
 from ashare_decision_engine.orchestration import (
     diagnosis_daily,
     diagnosis_orders,
@@ -112,6 +112,10 @@ def _read(layout: LakeLayout, data: Row, symbol: str, bar: Row, at: datetime) ->
     days = c["market"]["days"]
     t = rules.technical(context.get("prices", {}), context.get("zones", {}), days[-1], days[-2])
     if t["available"]:
+        candles = context.get("candles")
+        if not isinstance(candles, dict) or not isinstance(candles.get("day"), dict):
+            raise ValueError(validation_adjustments.ERROR)
+        validation_adjustments.verify(candles["day"], context["prices"])
         validation_technical.verify(context["prices"], context["zones"], days, bar["close"])
     result = item["result"]
     if result["newsWeight"] != 0 or result["state"] not in {

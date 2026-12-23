@@ -23,7 +23,8 @@
 | 行情和个股补录 | `orchestration/stock_requests` 按证券去重，每批最多并行处理两只。保留各来源原有时限，首包由调用线程转发，终态按原名单顺序汇总。 | 预览不参与登记。任务异常时停止派发后续标的，不发布缺项批次。已经保存的原始凭证可复核。 |
 | 原始证据 | `reporting/diagnosis_batch` 限定一次同步工作范围。按内容指纹重用已核验的衍生结果，读者得到独立对象。按最近使用顺序淘汰，序列化负载最多 128 MiB、最多 1,024 项。 | 最外层退出即释放，异常同样清理。不跨批次重用报价、连接或会话，计时不能免去原始文件核验。这个上限只约束缓存。 |
 | 附件和大盘 | 同一批相同 PDF 复用已提取页文，仍按公司、报告期、来源和金额逐一验证。连续日期检查只投影必要字段。旧页面按原模板和权限验证，大体积内容分段计算摘要。 | 附件、面板或模板不一致时保持原有拒绝或降级规则。 |
-| 技术信号 | `features/validation_technical` 在指标可用时独立复算交易日序列、复权锚点、分价、均线、Wilder 平滑、量比、OBV、前日冻结区间中的拐点、确认日和触发条件。 | 证据缺失沿用不可用状态，可用证据互相冲突就停止登记。展示临界数值时增加小数位，不改变比较精度。 |
+| 复权与原始报价 | `features/validation_adjustments` 从当日未复权收盘向前推导价格尺度，逐日核对双源开高低收、复权因子、公司行动日期和除权前后的价格衔接。 | 已声明可用的信号缺少原始日线、丢失公司行动或存在参考价冲突时，拒绝登记。 |
+| 技术信号 | `features/validation_technical` 在指标可用时独立复算交易日序列、分价、均线、Wilder 平滑、量比和 OBV。用截至前一日的所有已确认极值重建候选区间，复核最近区间、完整拐点清单、确认日和触发条件。 | 证据缺失沿用不可用状态，可用证据互相冲突就停止登记。展示临界数值时增加小数位，不改变比较精度。 |
 | 结算 | `backtest/validation_accounts` 对最新估值字段单独建表。下一份信号只能更新当前估值，不能改写历史行情对象。 | 追加前比对原始记录。已有记录、检查点和月报都不能覆盖。 |
 | 资金核对 | `backtest/validation_reconciliation` 用十进制数由初始现金逐笔复核成交、滑点、费用、前日流动性上限、先卖后买、可卖股数、分红送股、现金和每日权益。正常读取、完整重放以及收盘写入前均运行。 | 不符时拒绝提交或展示受影响结果。已通过的上一份账本仍可检查。独立复核使用相同的交易规则，不能证明规则本身有预测力。 |
 | 本机复盘 | `interfaces/validation_live` 核对落盘的日期、种类和摘要后，分别显示结算和登记，同行补录单独显示。浏览器只保留已校验的显示选项。 | 同行缺失不应抹去已结算结果。补录受时限及重试间隔约束。目录修改时间只触发刷新，新闻资格仍按原凭证判断。 |
@@ -35,7 +36,8 @@
 ```bash
 uv run --no-sync pytest tests/test_diagnosis_batch.py tests/test_stock_requests.py \
   tests/test_validation_technical.py tests/test_validation_reconciliation.py \
-  tests/test_validation_session.py tests/test_validation_market.py
+  tests/test_validation_session.py tests/test_validation_market.py \
+  tests/test_validation_adjustments.py tests/test_diagnosis_research.py
 node --test tests/frontend/validation.test.cjs
 ```
 

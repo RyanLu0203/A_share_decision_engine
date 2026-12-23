@@ -32,6 +32,7 @@ from ashare_decision_engine.storage.layout import LakeLayout
 
 _REASONS = {
     "simulated settlement did not reconcile": "成交、费用或收盘权益未通过独立复核。仍保留上次结算。",
+    "technical adjustment basis mismatch": "原始行情、复权价格或除权参考价不一致。本次信号暂不登记。",
     "technical evidence mismatch": "量价、均线或支撑压力区未通过独立复算。本次信号暂不登记。",
     "a fresh monthly public archive is required": "月度估值资料已过期。需要新一期公开月报。",
     "monthly C formation revised": "同一形成日的 C 组基础数据发生变化。保留原名单。",

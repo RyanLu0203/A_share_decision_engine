@@ -352,9 +352,13 @@ def test_build_and_replay_public_evidence_without_models_or_network(tmp_path, mo
     prices = {sym: dict(close=1200, meanAmount=1000, ordinary=True) for sym in ids}
     monkeypatch.setattr(validation_quotes, "capture", lambda *a: {s: "quotes" for s in ids})
     monkeypatch.setattr(validation_quotes, "read", lambda *a: ({day: prices}, {}))
+    from ashare_decision_engine.features.diagnosis_prices import PRICE_POLICY
     from ashare_decision_engine.features.diagnosis_zones import evaluate_prices
 
     history = dict(
+        policy=PRICE_POLICY,
+        anchor=1,
+        actions=[],
         adjusted=[[d, 12, 12, 12, 12] for d in days],
         trades={d: dict(shares=100) for d in days},
         factors=dict.fromkeys(days, 1.0),
@@ -363,7 +367,16 @@ def test_build_and_replay_public_evidence_without_models_or_network(tmp_path, mo
         asOf=day,
     )
     for context in contexts.values():
-        context.update(prices=history, zones=evaluate_prices(history, center["market"]))
+        day_chart = dict(
+            bars=deepcopy(history["adjusted"]),
+            attribution=["sina_day+tencent_day"] * len(days),
+            skipped=[],
+        )
+        context.update(
+            candles={"day": day_chart},
+            prices=history,
+            zones=evaluate_prices(history, center["market"]),
+        )
     verdict = dict(state="WAIT", veto=[], gaps=[], waiting=[], newsWeight=0)
 
     def inspect(layout, data, **kwargs):
@@ -377,6 +390,10 @@ def test_build_and_replay_public_evidence_without_models_or_network(tmp_path, mo
     assert result["reset"] and result["newsSince"] == days[-3]
     assert all(s["eligible"] for s in result["stocks"].values())
     assert result["newsAudit"] == "A" and result["asOf"] == AT
+    original = contexts[ids[0]].pop("candles")
+    with pytest.raises(ValueError, match="technical adjustment"):
+        freeze.derive(local, base, refs, None, NOW)
+    contexts[ids[0]]["candles"] = original
     with pytest.raises(ValueError, match="mixed"):
         freeze.derive(local, base, dict(refs, workspace="another"), None, NOW)
     with pytest.raises(ValueError, match="window"):
