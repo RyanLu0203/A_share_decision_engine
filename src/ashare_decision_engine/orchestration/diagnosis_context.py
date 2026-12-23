@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 GROUP = "diagnosis-context"
 VERSION = "stock-context.v1"
+RECOVERY = "same-close-history.v1"
 DEADLINE = 12.0
 
 
@@ -133,9 +134,82 @@ def collect_context(layout: LakeLayout, data: Row, symbol: str) -> Iterator[Row]
     yield dict(stage="FINAL", symbol=symbol, receipt=digest, attempts=attempts)
 
 
+def _restore_history(layout: LakeLayout, scope: Row, request: Row) -> Row | None:
+    """Carry only an intact native history across a failed refresh of the same close."""
+    original = request["history"]
+    current = request["updated"]
+    if request != {
+        **scope,
+        "version": RECOVERY,
+        "history": original,
+        "updated": current,
+        **PERMISSIONS,
+    }:
+        raise ValueError("invalid adjustment recovery scope")
+    saved = read_report(layout.reports, GROUP, original)
+    if saved["panel"] != scope["panel"]:
+        from ashare_decision_engine.orchestration.diagnosis_market import PANELS
+
+        earlier_days = read_report(layout.reports, PANELS, saved["panel"])["days"]
+        current_days = read_report(layout.reports, PANELS, scope["panel"])["days"]
+        if not earlier_days or earlier_days != current_days or current_days[-1] != scope["day"]:
+            raise ValueError("cannot combine different market sessions")
+    older = _validate({**scope, "panel": saved["panel"]}, saved)
+    newer = _validate(dict(scope), read_report(layout.reports, GROUP, current))
+    if "extra" not in older or "extra" not in newer or SOURCE not in older["extra"]:
+        return None
+    (previous,) = [a for a in older["attempts"] if a["provider"] == SOURCE]
+    (failed,) = [a for a in newer["attempts"] if a["provider"] == SOURCE]
+    if (
+        failed["error"]
+        not in ("TIMEOUT", "FETCH_FAILED", "WORKER_EXIT", "START_FAILED", "MISSING_DEPENDENCY")
+        or datetime.fromisoformat(older["observed"]) > datetime.fromisoformat(failed["started"])
+        or not older["extra"][SOURCE]
+        or older["extra"][SOURCE][-1][0] != scope["day"]
+    ):
+        return None
+    # Prices, share counts, turnover and the change-of-basis flags must still agree.
+    # A revision, an invalid response, or loss of either independent feed blocks reuse.
+    for name in ("sina_day", "tencent_day"):
+        for group in ("observations", "extra"):
+            rows = newer[group].get(name)
+            if not rows or rows[-1][0] != scope["day"] or rows != older[group].get(name):
+                return None
+    return {
+        **newer,
+        "attempts": [*newer["attempts"], {**previous, "recoveredFrom": original}],
+        "observations": {**newer["observations"], SOURCE: older["observations"][SOURCE]},
+        "extra": {**newer["extra"], SOURCE: older["extra"][SOURCE]},
+    }
+
+
+def recover_history(
+    layout: LakeLayout, data: Row, symbol: str, prior: str, current: str
+) -> str | None:
+    """Pin both receipts. Re-evaluate the factors against the new panel on every replay."""
+    scope = _bind(data, symbol)
+    older = read_report(layout.reports, GROUP, prior)
+    if older["version"] == RECOVERY:
+        prior = older["history"]
+    request = {**scope, "version": RECOVERY, "history": prior, "updated": current, **PERMISSIONS}
+    if _restore_history(layout, scope, request) is None:
+        return None
+    return save_receipt(layout.reports, GROUP, request).stem
+
+
 def load_context(layout: LakeLayout, data: Row, symbol: str, digest: str) -> Row:
     scope = _bind(data, symbol)
-    receipt = read_report(layout.reports, GROUP, digest)
+    record = read_report(layout.reports, GROUP, digest)
+    if record["version"] == RECOVERY:
+        receipt = _restore_history(layout, scope, record)
+        if receipt is None:
+            raise ValueError("adjustment recovery cannot be reproduced")
+    else:
+        receipt = _validate(scope, record)
+    return {**receipt, "sha": digest}
+
+
+def _validate(scope: Row, receipt: Row) -> Row:
     attempts = receipt["attempts"]
     observations = receipt["observations"]
     endpoints = sources.ENDPOINTS
@@ -176,4 +250,4 @@ def load_context(layout: LakeLayout, data: Row, symbol: str, digest: str) -> Row
                 sources.validate_extra(name, values, extra[name], date.fromisoformat(scope["day"]))
             if len(values) != a["count"] or sha256_bytes(canonical_json_bytes(values)) != a["sha"]:
                 raise ValueError("chart observations differ")
-    return {**receipt, "sha": digest}
+    return receipt

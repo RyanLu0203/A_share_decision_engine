@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from ashare_decision_engine.data.providers.diagnosis_panel import STATUS
+from ashare_decision_engine.data.research_review import MULTIPLE_TOLERANCE
 from ashare_decision_engine.features.entry_conditions import RULES
 from ashare_decision_engine.orchestration.diagnosis_market import SHANGHAI
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
@@ -80,6 +82,48 @@ def reusable_reviews(center: Row) -> dict[str, str]:
         ):
             result[symbol] = review["sha"]
     return result
+
+
+def keep_detail(old: Row, latest: Row) -> bool:
+    """Retain the complete original review if a service failure removes its trading amounts."""
+    if (
+        len(old.get("bars", {})) != 20
+        or latest.get("bars")
+        or any(old[k] != latest[k] for k in ("symbol", "trade_date", "days"))
+        or old["disclosures"] is None
+        or old["disclosures"] != latest["disclosures"]
+        or old["flow"] != latest["flow"]
+        or any(r["conflicts"] or r["withheld"] or r.get("barConflicts") for r in (old, latest))
+        or any(r["status"] not in {"COMPLETE", "PARTIAL"} for r in (old, latest))
+    ):
+        return False
+    if any(
+        len(set(r["fields"].get("close_cny", {}).get("support", []))) < RULES["minCloseSources"]
+        for r in (old, latest)
+    ):
+        return False
+    if not any(
+        a["provider"] == "baostock"
+        and a["error"] in ("FETCH_FAILED", "TIMEOUT", "WORKER_EXIT", "START_FAILED")
+        for a in latest["attempts"]
+    ):
+        return False
+    if any(
+        day not in old["margin"]
+        or row["values"] != old["margin"][day]["values"]
+        or row["error"] != old["margin"][day]["error"]
+        for day, row in latest["margin"].items()
+    ):
+        return False
+    for name, field in latest["fields"].items():
+        # Only provider rounding of like-for-like valuation multiples is tolerated.
+        tolerance = MULTIPLE_TOLERANCE if name in ("pe_ttm", "pb_mrq", "ps_ttm") else Decimal(0)
+        if (
+            name not in old["fields"]
+            or abs(Decimal(field["value"]) - Decimal(old["fields"][name]["value"])) > tolerance
+        ):
+            return False
+    return True
 
 
 def next_check(
