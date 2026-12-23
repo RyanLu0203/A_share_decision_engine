@@ -353,4 +353,10 @@ def create_center(
         snapshot=agent_snapshot,
         lock=consent_lock,
     )
+    if "workbench" in data and not data["sample"]:
+        from ashare_decision_engine.interfaces import diagnosis_paper_api
+
+        diagnosis_paper_api.register(
+            app, layout, data, bundle, headers=headers, authorize=authorize, snapshot=agent_snapshot
+        )
     return app

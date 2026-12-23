@@ -106,6 +106,14 @@ def _opinion(
                 {symbol: detail},
             )
             center = {**center, "funding": latest}
+    confirmation: Row = {}
+    if data.get("workbench", {}).get("confirmTurnover"):
+        from ashare_decision_engine.features import diagnosis_confirmation
+
+        projected, log = diagnosis_confirmation.complete(center, symbol, detail, context)
+        if log["added"]:
+            report = inspect_stock(data, stock, projected)
+        confirmation = dict(confirmation=log, confirmedReport=report)
     clocks = [center["observed"]]
     if detail:
         clocks.append(detail["decision_time"])
@@ -135,7 +143,7 @@ def _opinion(
     if local and datetime.fromisoformat(local["completed"]) > when:
         raise ValueError("later sentiment receipt")
     result = _judgment(stock, center, report, model or local, documents)
-    extra: Row = {}
+    extra: Row = dict(confirmation)
     if "workbench" in data:
         from ashare_decision_engine.reporting.diagnosis_dossier import derive
 

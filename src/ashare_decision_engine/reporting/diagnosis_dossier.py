@@ -80,4 +80,7 @@ def bind_for_replay(reports: Path, data: Row, record: Row) -> Row:
         return {k: v for k, v in data.items() if k != "workbench"}
     sha = record["dossier"]["enterprise"]
     enterprise = diagnosis_enterprise.load(reports, data, sha) if sha else None
-    return {**data, "workbench": {"enterprise": enterprise}}
+    return {
+        **data,
+        "workbench": {"enterprise": enterprise, "confirmTurnover": "confirmation" in record},
+    }
