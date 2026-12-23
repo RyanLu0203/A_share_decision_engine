@@ -121,6 +121,27 @@ def register(
             failure = model if model and model.get("error") else None
             if failure:
                 model = None
+            document_error = None
+            if (
+                paid
+                and model
+                and "workbench" in data
+                and not documents
+                and news
+                and key
+                and any(a["kind"] == "notice" for a in news["items"])
+            ):
+                # Optional local check after model validation. A failed PDF lookup must never
+                # cause an extra model request or discard a previously successful response.
+                try:
+                    quarter = data["center"].get("quarterly", {}).get("rows", {}).get(symbol)
+                    sha = diagnosis_documents.collect(layout.reports, news, quarter, detail=detail)
+                    documents = diagnosis_documents.load(
+                        layout.reports, sha, news, quarter, detail=detail
+                    )
+                    checked[key] = documents
+                except Exception:
+                    document_error = "UNAVAILABLE"
             history = opinions.save(
                 layout,
                 data,
@@ -138,6 +159,7 @@ def register(
                     documents=documents,
                     model={**model, "facts": facts} if model else None,
                     failure=failure,
+                    **({"documentError": document_error} if document_error else {}),
                 )
             )
         except HTTPException:

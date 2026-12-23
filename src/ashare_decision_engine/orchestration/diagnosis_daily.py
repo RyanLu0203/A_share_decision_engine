@@ -15,7 +15,7 @@ from ashare_decision_engine.orchestration import (
     diagnosis_month,
     diagnosis_recheck,
 )
-from ashare_decision_engine.orchestration.diagnosis_context import collect_context
+from ashare_decision_engine.orchestration.diagnosis_context import collect_context, recover_history
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
 from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
 from ashare_decision_engine.reporting import diagnosis_diary as diary
@@ -50,6 +50,51 @@ def _enrich(
                 changed = True
             emit(event)
     return compose(layout, **args) if changed else data
+
+
+def _preserve_close(layout: LakeLayout, old: Row, fresh: Row, run: Row, emit: Notice) -> Row:
+    """Recover only same-session inputs. The ordinary improvement gates still run afterwards."""
+    new = fresh["center"]
+    if old["market"]["days"] != new["market"]["days"] or old["through"] != new["through"]:
+        return fresh
+    protected: dict[str, dict[str, str]] = {}
+    for name in ("details", "research"):
+        for code, before in old.get(name, {}).items():
+            now = new.get(name, {}).get(code)
+            if not now or before["sha"] == now["sha"]:
+                continue
+            chosen = None
+            if name == "details":
+                if diagnosis_recheck.keep_detail(before, now):
+                    chosen = before["sha"]
+            else:
+                prior = before.get("prices", {})
+                if (
+                    prior.get("coverage", 0) >= 61
+                    and not prior.get("provisional")
+                    and not now.get("prices", {}).get("coverage")
+                ):
+                    chosen = recover_history(layout, fresh, code, before["sha"], now["sha"])
+            if chosen:
+                group = "reviews" if name == "details" else "contexts"
+                protected.setdefault(group, {})[now["sha"]] = chosen
+                emit(
+                    dict(
+                        stage="RECOVERED",
+                        symbol=code,
+                        group=group,
+                        attempt=now["sha"],
+                        receipt=chosen,
+                        prior=before["sha"],
+                    )
+                )
+    if not protected:
+        return fresh
+    args = inputs(fresh)
+    run["recoveredSameDay"] = protected
+    for group, replacements in protected.items():
+        args[group] = sorted(replacements.get(key, key) for key in args[group])
+    return compose(layout, **args)
 
 
 def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
@@ -145,6 +190,7 @@ def cycle(
     through: date | None = None,
     force: bool = False,
     revisit: bool = False,
+    repair: bool = False,
     count: int = 0,
     watch: str | None = None,
     emit: Notice = lambda _: None,
@@ -179,12 +225,16 @@ def cycle(
         gaps={},
     )
     recheck = False
-    if revisit and not refresh and through is None:
+    if repair and (force or through is not None):
+        raise ValueError("gap repair requires the current window, without a forced rebuild")
+    if (revisit or repair) and not refresh and through is None:
         due = diagnosis_recheck.next_check(
             center, diary.history(layout, seed), original, count, watch
         )
-        if due is not None and start >= due:
+        if due is not None and (repair or start >= due):
             run.update(lateCheck=diagnosis_recheck.VERSION, due=due.isoformat())
+            if repair:
+                run["requestedRepair"] = True
             recheck = refresh = True
     emit({**run, "stage": "PLAN", "refresh": refresh, "network": network})
     if not network:
@@ -202,6 +252,8 @@ def cycle(
                 emit,
                 repeat=diagnosis_recheck.scope(center) if recheck else None,
             )
+        if recheck:
+            fresh = _preserve_close(layout, center, fresh, run, emit)
         if recheck and not diagnosis_recheck.improves(center, fresh["center"], run):
             run["phase"] = "UNCHANGED"
             entry = diary.publish(layout, run, original, base, error=None)

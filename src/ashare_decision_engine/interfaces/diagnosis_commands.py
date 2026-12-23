@@ -289,8 +289,12 @@ def serve(
     allow_network: bool = False,
     open_browser: bool = False,
     daily: bool = False,
+    workbench: bool = False,
+    study: str | None = None,
     review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
     watch: str | None = None,
+    validation: bool = False,
+    development: str | None = None,
 ) -> None:
     """Serve a pinned center on 127.0.0.1. Public lookups require --allow-network."""
     from ashare_decision_engine.orchestration.diagnosis_market import capture, last_cutoff
@@ -309,11 +313,22 @@ def serve(
         data = restore(layout, bundle)
         if allow_network and data["sample"]:
             raise typer.BadParameter("no network for fictional examples")
+        if validation and not (workbench and allow_network):
+            raise typer.BadParameter(
+                "--validation needs --workbench --allow-network, use diagnose validation for offline review"
+            )
+        if development and not (validation and study):
+            raise typer.BadParameter("--development requires --validation and its V2 --study")
+        if study and not workbench:
+            raise typer.BadParameter("--study requires --workbench")
+        if workbench and data["sample"]:
+            raise typer.BadParameter("workbench needs a public market lineage")
         if daily and not allow_network:
             raise typer.BadParameter("--daily requires --allow-network")
         if (
             allow_network
             and not daily
+            and not workbench
             and last_cutoff(datetime.now(UTC)) > date.fromisoformat(data["center"]["through"])
         ):
             try:
@@ -329,7 +344,36 @@ def serve(
             actual = sock.getsockname()[1]
             visible_day = data["center"]["market"]["day"]
             center: Any
-            if daily:
+            if workbench:
+                if allow_network:
+                    from ashare_decision_engine.interfaces.diagnosis_live import Workbench
+
+                    center = Workbench(
+                        layout,
+                        repo,
+                        bundle,
+                        port=actual,
+                        count=review_count,
+                        watch=watch,
+                        study=study,
+                        emit=_show,
+                        validation=validation,
+                        development=development,
+                    )
+                    bundle, visible_day = center.record["current"], center.record["day"]
+                else:
+                    from ashare_decision_engine.orchestration import diagnosis_workspace as ws
+                    from ashare_decision_engine.reporting import diagnosis_workbench as desk
+
+                    record = ws.latest(layout, bundle, study, review_count, watch) or ws.acquire(
+                        layout, bundle, count=review_count, watch=watch, study=study
+                    )
+                    data = desk.compose(layout, bundle, record["sha"])
+                    bundle, visible_day = record["current"], record["day"]
+                    center = create_center(
+                        layout, bundle, data, port=actual, network=False, repo=repo
+                    )
+            elif daily:
                 from ashare_decision_engine.interfaces.diagnosis_roll import DailyCenter
 
                 center = DailyCenter(
@@ -438,6 +482,7 @@ def update(
     through: str | None = None,
     allow_network: bool = False,
     force: bool = False,
+    repair: bool = False,
     review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
     watch: str | None = None,
 ) -> None:
@@ -452,6 +497,8 @@ def update(
             network=allow_network,
             through=date.fromisoformat(through) if through else None,
             force=force,
+            repair=repair,
+            revisit=through is None,
             count=review_count,
             watch=watch,
             emit=_show,
@@ -520,3 +567,193 @@ def agent_audit(
             raise typer.BadParameter(
                 "supply --panel with --as-of (ISO timestamp and offset), or --receipt"
             )
+
+
+@app.command()
+def continuity(
+    bundle: str,
+    root: Root = None,
+    allow_network: bool = False,
+    limit: Annotated[int, typer.Option(min=0, max=60)] = 10,
+    review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
+    watch: str | None = None,
+) -> None:
+    """Audit verified sessions. With opt-in, refresh and fill missed closes without calling a model."""
+    from ashare_decision_engine.orchestration.diagnosis_continuity import reconcile
+
+    with _guard():
+        _, layout = _context(root)
+        result = reconcile(
+            layout,
+            bundle,
+            network=allow_network,
+            limit=limit,
+            count=review_count,
+            watch=watch,
+            emit=_show,
+        )
+        _show(result)
+        if result["refreshError"] or result["missing"] or result["through"] != result["until"]:
+            raise typer.Exit(1)
+
+
+@app.command("enterprise")
+def enterprise(
+    bundle: str,
+    root: Root = None,
+    receipt: str | None = None,
+    allow_network: bool = False,
+    symbol: str | None = None,
+) -> None:
+    """Reconcile the annual EV/EBITDA bridge. No network or external model by default."""
+    from ashare_decision_engine.orchestration import diagnosis_enterprise as bridge
+    from ashare_decision_engine.reporting.diagnosis_center import restore
+
+    if receipt and allow_network:
+        raise typer.BadParameter("choose an archived observation or collect a new one")
+    with _guard():
+        _, layout = _context(root)
+        data = restore(layout, bundle)
+        if data["sample"]:
+            raise ValueError("a public market bundle is required")
+        if symbol and symbol not in data["center"]["rows"]:
+            raise ValueError("unknown stock")
+        result = (
+            bridge.load(layout.reports, data, receipt)
+            if receipt
+            else bridge.current(layout.reports, data, allow_network, _show)
+        )
+        if not result:
+            _show({"status": "MISSING", "period": data["period"]})
+            raise typer.Exit(1)
+        _show(
+            {
+                **{k: v for k, v in result.items() if k != "rows"},
+                "symbol": symbol,
+                "detail": result["rows"][symbol] if symbol else None,
+            }
+        )
+        if any(n["error"] for n in result["sources"]):
+            raise typer.Exit(1)
+
+
+@app.command("workspace")
+def workspace(
+    seed: str,
+    root: Root = None,
+    allow_network: bool = False,
+    study: str | None = None,
+    receipt: str | None = None,
+    replay: str | None = None,
+    watch: str | None = None,
+    review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
+) -> None:
+    """Create a portable V2 snapshot or fully replay a pinned offline release."""
+    from ashare_decision_engine.orchestration import diagnosis_workspace as ws
+    from ashare_decision_engine.reporting import diagnosis_workbench as desk
+
+    if sum([bool(receipt), bool(replay), allow_network]) > 1 or ((receipt or replay) and study):
+        raise typer.BadParameter("choose one of acquisition, pinned inputs or offline replay")
+    with _guard():
+        _, layout = _context(root)
+        if replay:
+            verified = desk.replay(layout, replay)
+            if verified["seed"] != seed:
+                raise ValueError("different lineage")
+            _show(dict(status="VERIFIED", **verified))
+            return
+        if not receipt:
+            receipt = ws.acquire(
+                layout,
+                seed,
+                study=study,
+                network=allow_network,
+                count=review_count,
+                watch=watch,
+                emit=_show,
+            )["sha"]
+        view = desk.compose(layout, seed, receipt)
+        page, manifest = desk.publish_view(layout, view)
+        _show(dict(page=str(page), receipt=manifest.stem, **desk.summary(view)))
+
+
+@app.command("paper")
+def paper_review(
+    seed: str, root: Root = None, settle: bool = False, allow_network: bool = False
+) -> None:
+    """Replay local positions and monthly attribution. Only --settle can post due paper closes."""
+    from ashare_decision_engine.orchestration import (
+        diagnosis_market as market,
+    )
+    from ashare_decision_engine.orchestration import (
+        diagnosis_paper as paper,
+    )
+    from ashare_decision_engine.reporting import diagnosis_diary as diary
+
+    if settle != allow_network:
+        raise typer.BadParameter(
+            "use --settle with --allow-network for public quote reconciliation"
+        )
+    with _guard():
+        _, layout = _context(root)
+        if settle:
+            bundle, data = diary.latest(layout, seed, market.last_cutoff(datetime.now(UTC)))
+            _show(paper.settle(layout, seed, bundle, data, emit=_show))
+        _show(paper.replay(layout, seed))
+
+
+@app.command("validation")
+def validation_review(
+    seed: str,
+    root: Root = None,
+    study: str | None = None,
+    development: str | None = None,
+    workspace: str | None = None,
+    allow_network: bool = False,
+    verify: bool = False,
+    watch: str | None = None,
+) -> None:
+    """Review the independent C/R6 journal. Optional public refresh never calls a model."""
+    from ashare_decision_engine.interfaces.validation_render import render
+    from ashare_decision_engine.orchestration import diagnosis_workspace as ws
+    from ashare_decision_engine.orchestration import validation_cycle
+    from ashare_decision_engine.reporting import validation_development as archive
+    from ashare_decision_engine.reporting import validation_report as report
+    from ashare_decision_engine.reporting.diagnosis_evidence import publish
+
+    if (workspace or watch) and not allow_network:
+        raise typer.BadParameter("offline review only consumes the sealed journal")
+    if development and not study:
+        raise typer.BadParameter("give the matching --study for --development")
+    if workspace and watch:
+        raise typer.BadParameter("a pinned workspace already defines its watch list")
+    with _guard():
+        _, layout = _context(root)
+        history = archive.load(layout.reports, development, study) if development else None
+        run = None
+        if allow_network:
+            if not workspace:
+                workspace = ws.acquire(
+                    layout, seed, study=study, network=True, count=5, watch=watch, emit=_show
+                )["sha"]
+            run = validation_cycle.update(layout, seed, workspace, network=True, emit=_show)
+            _show(run)
+        summary = report.build(layout, seed, save=True, verify=verify)
+        page = publish(
+            layout.reports, report.GROUP, render(summary, history, standalone=True), "html"
+        )
+        _show(
+            dict(
+                status="VERIFIED" if verify else "ARCHIVED",
+                through=summary["through"],
+                registered=summary["registered"],
+                first=summary["first"],
+                last=summary["last"],
+                sessions=(summary["cumulative"] or {}).get("days", 0),
+                closed=summary["closedReceipts"],
+                receipt=summary["sha"],
+                page=str(page),
+            )
+        )
+        if run and run["status"] in {"PARTIAL", "BLOCKED"}:
+            raise typer.Exit(1)

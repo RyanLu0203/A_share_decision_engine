@@ -148,6 +148,20 @@ def _note(entry: Row, sha: str) -> Row:
 _RATES = {"chinabond", "us_treasury"}
 
 
+def _from_window(row: Row, day: str) -> Row:
+    return dict(
+        provider=row["provider"],
+        endpoint=row["endpoint"],
+        day=day,
+        started=row["started"],
+        observed=row["observed"],
+        error=None,
+        values=row["values"][day],
+        rateWindow=row["sha"],
+        policy_use_authorized=False,
+    )
+
+
 def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
     """Only use existing official values for the precise requested fixing date."""
     source, day = _keys(failure)
@@ -169,6 +183,19 @@ def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
                 raise ValueError("invalid cached rate time")
             validate_projection(source, row["values"], date.fromisoformat(day), when)
             candidates[note["sha"]] = (note, row["values"])
+    from ashare_decision_engine.orchestration import diagnosis_rate_history as windows
+
+    for p in sorted((reports / windows.GROUP).glob("*.json")):
+        cached = windows.load(reports, p.stem)
+        if (
+            cached["provider"] != source
+            or day not in cached["values"]
+            or _clock(cached["observed"]) > before
+        ):
+            continue
+        projected = _from_window(cached, day)
+        digest = save_receipt(reports, OBS, projected).stem
+        candidates[digest] = (_note(projected, digest), projected["values"])
     if not candidates:
         return None
     best, fields = max(candidates.values(), key=lambda item: _clock(item[0]["observed"]))
@@ -177,7 +204,9 @@ def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
     return {**best, "fallback": failure}
 
 
-def _check_failure(reports: Path, note: Row, start: datetime, end: datetime) -> None:
+def _check_failure(
+    reports: Path, note: Row, start: datetime, end: datetime, *, live_table: bool = False
+) -> None:
     failure = note["fallback"]
     row = read_report(reports, OBS, failure["sha"])
     if (
@@ -188,11 +217,17 @@ def _check_failure(reports: Path, note: Row, start: datetime, end: datetime) -> 
         or row["error"] not in SOURCE_ERRORS
         or row["values"] != {}
         or note["error"] is not None
-        or not _clock(note["observed"])
-        <= start
-        <= _clock(row["started"])
-        <= _clock(row["observed"])
-        <= end
+        or not start <= _clock(row["started"]) <= _clock(row["observed"]) <= end
+        or not (
+            _clock(note["observed"]) <= start
+            or (
+                live_table
+                and _clock(row["observed"])
+                <= _clock(note["started"])
+                <= _clock(note["observed"])
+                <= end
+            )
+        )
     ):
         raise ValueError("unverified rate fallback")
 
@@ -254,7 +289,26 @@ def capture(
                     jobs.append(pool.submit(_collect, source, day, deadline))
             for job in as_completed(jobs):
                 register(job.result())
-                if recovered := _recover_rate(reports, notices[-1], start):
+                failure = notices[-1]
+                recovered = _recover_rate(reports, failure, start)
+                if (
+                    recovered is None
+                    and failure["error"]
+                    and _keys(failure) == ("chinabond", days[-1])
+                    and deadline - monotonic() >= 12
+                ):
+                    from ashare_decision_engine.orchestration import (
+                        diagnosis_rate_history as windows,
+                    )
+
+                    publication = windows.try_publication(reports, days[-1], emit)
+                    if publication:
+                        recovered = _recover_rate(reports, failure, _clock(publication["observed"]))
+                        if recovered and _clock(recovered["observed"]) > start:
+                            projected = read_report(reports, OBS, recovered["sha"])
+                            if projected.get("rateWindow") != publication["sha"]:
+                                recovered = None
+                if recovered:
                     notices[-1] = recovered
                     emit({"stage": "RECOVERED", **recovered})
     manifest = dict(
@@ -333,13 +387,29 @@ def load_panel(reports: Path, digest: str) -> Panel:
         begin, observed = _clock(record["started"]), _clock(record["observed"])
         fields = record["values"]
         expected = _note(record, note["sha"])
+        endpoint = ENDPOINTS[source]
+        live_table = False
+        if "rateWindow" in record:
+            from ashare_decision_engine.orchestration import diagnosis_rate_history as windows
+
+            window = windows.load(reports, record["rateWindow"])
+            if (
+                source not in _RATES
+                or day not in window["values"]
+                or record != _from_window(window, day)
+                or "fallback" not in note
+            ):
+                raise ValueError("unbound official fixing")
+            # The window is independently revalidated, including the URL pair and every tenor.
+            endpoint = window["endpoint"]
+            live_table = window.get("publication", {}).get("mode") == "DIRECT_PUBLIC_TABLES"
         if "fallback" in note:
-            _check_failure(reports, note, start, end)
+            _check_failure(reports, note, start, end, live_table=live_table)
             expected["fallback"] = note["fallback"]
         if (
             note != expected
             or (source, day) in seen
-            or record["endpoint"] != ENDPOINTS[source]
+            or record["endpoint"] != endpoint
             or not begin <= observed <= end
             or (begin < start and source != BAR and "fallback" not in note)
             or not isinstance(fields, dict)

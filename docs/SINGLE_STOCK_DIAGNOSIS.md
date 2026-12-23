@@ -1,6 +1,8 @@
 # A / SHARE 单股诊断 · V1.5
 
-[架构图、算法、历史实验和分阶段验收](DIAGNOSIS_ROADMAP.md)
+[V2 诊股与模拟建仓工作台](DIAGNOSIS_V2.md) · [V1.5 原始算法与实验](DIAGNOSIS_ROADMAP.md)
+
+已有真实 `BUNDLE_SHA` 时，可直接使用 `diagnose serve "$BUNDLE_SHA" --workbench --allow-network --open-browser` 进入新版。首次构建所需公开底稿见下文。
 
 输入代码或简称，先看诊断日、财报期和数据状态，再分别看投资价值、入场时机和否决理由。算法只做收盘后的研究分类。所有模式均禁用历史信号回填、策略采纳和交易执行。
 

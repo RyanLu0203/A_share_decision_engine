@@ -8,6 +8,8 @@
 
 | 从这里开始 | 入口 |
 |---|---|
+| 比较择时与新闻 | [V2.1 模拟验证与月度复盘](docs/VALIDATION_SIMULATION.md) · C 组与 R6 双基准、独立前瞻账本、DeepSeek 事件配对与逐月收益回撤归因 |
+| 诊股与模拟持仓 | [V2 工作台](docs/DIAGNOSIS_V2.md) · 前台连续更新、前复权日 K、支撑压力检验、EV/EBITDA、事件反证、104 组历史账户对照与本地模拟复盘 |
 | 查一只股票 | [V1.5 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、季度财报、独立五问、公告核验与可选 DeepSeek 事件研究 |
 | 看月末组合 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
 | 安装与检查 | [本机启动](#local-bootstrap) · [PostgreSQL 状态库迁移与恢复](docs/STATE_POSTGRES.md) |
@@ -15,7 +17,7 @@
 | 存储与查询 | [研究数据仓库、质量审计与历史版本](docs/RESEARCH_WAREHOUSE.md) |
 | 估值研究 | [月末主板估值对照与回放](docs/MONTHLY_VALUATION.md) · [公开年报及行业补采](docs/MONTHLY_VALUATION.md#public-annual) · [财务质量、风险与名单对照](docs/FINANCIAL_QUALITY.md) · [估值与质量五组回测](docs/JOINT_BACKTEST.md) · [C 组技术择时与回撤](docs/TIMING_STUDY.md) · [市场状态与减仓后回补 V2](docs/REGIME_STUDY.md) · [宏观环境与市场估值 V3](docs/MACRO_STUDY.md) · [市场情绪与资金行为 V4](docs/FLOW_STUDY.md) |
 | 看报告 | [日报输入要求](docs/DAILY_DATA_INTAKE.md#preparing-the-daily-report) · [本机只读界面](docs/LOCAL_RESEARCH_INTERFACE.md) |
-| 查实现与验收范围 | [诊股架构图、模块算法与路线图](docs/DIAGNOSIS_ROADMAP.md) · [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
+| 查实现与验收范围 | [V2 架构、算法、实验与路线图](docs/DIAGNOSIS_V2.md) · [V1.5 证据说明](docs/DIAGNOSIS_ROADMAP.md) · [数据架构](#data-architecture) · [各阶段状态](#current-status) · [项目计划](docs/PROJECT_PLAN.md) |
 
 ### 直接体验单股诊断
 

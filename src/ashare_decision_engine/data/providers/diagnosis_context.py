@@ -10,6 +10,7 @@ from decimal import Decimal
 from time import time_ns
 from typing import Any
 
+from ashare_decision_engine.data.providers import diagnosis_history as history
 from ashare_decision_engine.data.providers.common import unique_json_fields
 from ashare_decision_engine.data.providers.sina_quote import _BANNER, SINA_URL
 from ashare_decision_engine.data.providers.tencent_quote import TENCENT_URL
@@ -122,7 +123,7 @@ def _rows(raw: bytes, provider: str, key: str) -> list[list[Any]]:
     if type(payload["code"]) is not int or payload["code"] != 0:
         raise ValueError("quote unavailable")
     items = payload["data"][key][period]
-    if not isinstance(items, list) or not 0 < len(items) <= LIMITS[period]:
+    if not isinstance(items, list) or not 0 < len(items) <= LIMITS[period] + 1:
         raise ValueError("invalid history size")
     return items
 
@@ -158,6 +159,10 @@ def parse_bars(raw: bytes, provider: str, symbol: str, day: date) -> list[list[A
             result.append([stamp, opened, high, low, close])
     if not result or result[-1][0] != day.isoformat():
         raise ValueError("stale quote, suspended or partial response")
+    # Tencent may return the requested count plus the inclusive last bar.
+    # Validate the entire payload (including the extra date) before trimming the oldest.
+    if provider.startswith("tencent_"):
+        return result[-LIMITS[period] :]
     return result
 
 
@@ -211,7 +216,60 @@ def parse_news(raw: bytes, provider: str, symbol: str, stamp: str) -> list[Row]:
     return [row for row in rows if row["title"] and "�" not in row["title"]]
 
 
+EXPANDED = {**ENDPOINTS, history.SOURCE: history.ENDPOINT}
+
+
+def _activity(raw: bytes, provider: str, symbol: str, items: list[list[Any]]) -> list[list[Any]]:
+    """Volume from Sina (shares) and Tencent (rounded lots), Tencent amount in 10,000 CNY.
+
+    Retain the precision separately. Missing optional amount never invalidates an OHLC bar.
+    """
+    days = {row[0] for row in items}
+    result = []
+    for row in _rows(raw, provider, _key(symbol)):
+        if row[0] not in days:
+            continue
+        volume = Decimal(str(row[5])) * (100 if provider == "tencent_day" else 1)
+        amount = None
+        event = False
+        if provider == "tencent_day":
+            event = bool(len(row) > 6 and row[6])
+            if len(row) > 8 and re.fullmatch(r"[0-9]{1,13}(?:\.[0-9]{1,4})?", str(row[8])):
+                n = Decimal(str(row[8])) * 10000
+                if n > 0:
+                    amount = float(n)
+        if volume == int(volume) and 0 < volume < 10**16:
+            result.append([row[0], int(volume), amount, event])
+    return result
+
+
+def validate_extra(provider: str, observations: list[Any], extra: list[Any], day: date) -> None:
+    if provider == history.SOURCE:
+        history.validate(observations, extra, day)
+        return
+    if provider not in ("sina_day", "tencent_day"):
+        raise ValueError("unsolicited market observation")
+    allowed = {x[0] for x in observations}
+    prev = ""
+    for stamp, volume, amount, event in extra:
+        if (
+            stamp <= prev
+            or stamp not in allowed
+            or type(volume) is not int
+            or not 0 < volume < 10**16
+            or (
+                amount is not None and (type(amount) not in (int, float) or not 0 < amount < 10**18)
+            )
+            or type(event) is not bool
+            or (provider == "sina_day" and (event or amount is not None))
+        ):
+            raise ValueError("invalid auxiliary trading volume")
+        prev = stamp
+
+
 def fetch(provider: str, symbol: str, day: date) -> dict[str, str]:
+    if provider == history.SOURCE:
+        return history.fetch(symbol, day)
     check_scope(symbol, day, datetime.now(UTC))
     stamp = str(time_ns() // 1_000_000)
     raw = _get(provider, symbol, day, stamp)
@@ -219,4 +277,7 @@ def fetch(provider: str, symbol: str, day: date) -> dict[str, str]:
         items: list[Any] = parse_news(raw, provider, symbol, stamp)
     else:
         items = parse_bars(raw, provider, symbol, day)
-    return {"observations": json.dumps(items, ensure_ascii=False, separators=(",", ":"))}
+    answer = {"observations": json.dumps(items, ensure_ascii=False, separators=(",", ":"))}
+    if provider in ("sina_day", "tencent_day"):
+        answer["extra"] = json.dumps(_activity(raw, provider, symbol, items), allow_nan=False)
+    return answer

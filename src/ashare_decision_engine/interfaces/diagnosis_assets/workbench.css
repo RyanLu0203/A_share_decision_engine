@@ -1,0 +1,155 @@
+/* Native desktop + mobile treatment for research, simulations and provenance. */
+.deskV2 #side nav button{min-height:35px}
+.deskV2 #side nav h5{margin-top:14px}
+.deskV2 #side .brand{padding-top:20px;padding-bottom:11px}
+.deskHeading,.deskLine,.deskStatus .deskLine>div,.deskStock,.deskSwitch,.paperEntry,.deskStatNote{
+ display:flex;align-items:center;flex-wrap:wrap;gap:11px 18px;justify-content:space-between;min-width:0
+}
+.deskHeading{margin:4px 0 20px}
+.deskHeading h1{margin:4px 0}
+.deskHeading>div>small,.paperIntro>div>small{font-weight:600;color:#077769;letter-spacing:.09em}
+.deskSub,.deskHeading p,.deskPanel p,.deskText p,.deskPanel li,.deskLive{font-size:13px;line-height:1.75;color:#56697d;overflow-wrap:anywhere}
+.deskLive{font-size:12px}
+.deskLive:empty{display:none}
+.deskPanel,.deskStatus{padding:21px 24px;margin-bottom:var(--gap);min-width:0}
+.deskPanel{display:flex;flex-direction:column;gap:14px}
+.deskPanel h3{margin-top:6px}
+.deskPanel a,.deskText a{color:var(--teal);text-decoration:none}
+.deskPanel a:hover,.deskText a:hover{text-decoration:underline}
+.deskPanel details,.deskText details{border-top:1px solid var(--line);padding-top:12px}
+.deskPanel details>p,.deskEvent>div,.deskPanel details>.deskScroll{margin-top:10px}
+.deskPanel summary,.deskText summary{cursor:pointer;color:var(--ink);font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.deskPanel summary small{padding-left:8px}
+.deskPanel .deskEvent>summary{line-height:1.9}
+.deskPanel .deskEvent summary::marker,.deskPanel summary::marker,.deskText summary::marker{color:#378f85}
+.deskFact{display:grid;grid-template-columns:105px 1fr;gap:9px 15px;font-size:13px;line-height:1.75;color:#42576c}
+.deskFact b{color:var(--ink)}
+.deskFact span,.deskText,.deskPanel *{overflow-wrap:anywhere}
+.deskPanel .graph *{overflow-wrap:normal}
+.deskText{display:flex;flex-direction:column;gap:14px}
+.deskPanel ul{padding-left:20px;margin:0}
+.deskEvidence{padding:14px 17px;background:#f2f8fa;border-left:3px solid #6ba9b1;border-radius:4px 10px 10px 4px}
+.deskEvidence p{margin:5px 0}
+.deskStatus{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 18px;margin-top:14px}
+.deskStatus .deskLine>div{justify-content:flex-start;font-size:13px;color:#52657b}
+.deskStatus .deskLine>div b{color:#142f46}
+.deskStatus .deskLine>div span::before{content:"";display:inline-block;width:5px;height:5px;background:#8ebdbb;border-radius:50%;vertical-align:2px;margin-right:8px}
+.deskStock{padding:12px 0 0;border-top:1px solid var(--line);margin-top:13px;font-size:13px;justify-content:flex-start}
+.deskStock .actions{margin-left:auto}
+.deskStatus .deskLive{margin-top:5px}
+.deskTwin,.swingBands,.trialControls,.deskMetrics,.swingSignals,.paperIntro{display:grid;gap:var(--gap);grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.trialControls,.deskMetrics,.swingSignals{grid-template-columns:repeat(4,minmax(0,1fr))}
+.deskMetrics{gap:12px;background:#f4f7fa;border-radius:12px;padding:16px 20px}
+.deskMetrics small,.deskMetrics strong,.swingBands small,.swingBands span,.swingBands strong,.swingSignals small,.swingSignals b{display:block}
+.deskMetrics strong{font-size:clamp(17px,1.5vw,24px);letter-spacing:-.02em;margin-top:3px;font-weight:650;line-height:1.45}
+.deskCompare{display:grid;grid-template-columns:42px minmax(0,1fr) 70px;align-items:center;gap:10px;font-size:13px}
+.deskCompare i{display:block;border-radius:4px;background:#f3f6fa;height:11px}
+.deskCompare i b{display:block;border-radius:4px;height:100%;background:var(--teal)}
+.deskCompare i:last-of-type b{background:#8293b2}
+.deskScroll{width:100%;overflow:auto;max-height:580px;border:1px solid #e1e8ee;border-radius:11px}
+.deskScroll table{width:100%;font-size:13px;border-collapse:separate;border-spacing:0;min-width:0}
+.deskScroll th,.deskScroll td{white-space:nowrap;padding:10px 14px;text-align:right;border-bottom:1px solid #edf1f4;height:unset}
+.deskScroll th:first-child,.deskScroll td:first-child{text-align:left}
+.deskScroll th{color:#51657c;background:#f4f7fa;position:sticky;top:0;z-index:1;font-size:12px}
+.deskScroll tr:last-child td{border-bottom:none}
+.deskScroll td details{border:none;text-align:left;padding:0}
+.deskScroll td details summary{font-weight:450;font-size:12px;color:#177969}
+.deskScroll td code{white-space:normal;max-width:200px;display:inline-block}
+.deskScroll tr:has(.deskSelected) td{background:#e9f6f3}
+.deskScroll .deskSelected{font-weight:650;color:#035e58}
+.deskScroll tr:hover td{background:#f3f9fa}
+.deskTimeline{display:flex;gap:5px;overflow:auto}
+.deskTimeline div{flex:1;min-width:43px;text-align:center}
+.deskTimeline i{display:block;height:9px;border-radius:3px;background:#168f81;margin-bottom:4px}
+.deskTimeline .late i{background:#8498c1}
+.deskTimeline .missing i{background:#d78c47}
+.deskStatNote{justify-content:flex-start;font-size:14px}
+.deskStatNote b{color:#244460}
+.trialControls{align-items:end;grid-template-columns:repeat(2,minmax(185px,1fr)) auto auto}
+.trialControls>div,.trialControls label,.paperEntry label{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:12px;color:#5c6c80;min-width:0}
+.trialControls .seg{min-height:38px}
+.trialControls .seg button{white-space:nowrap}
+.trialControls select,.paperEntry input{font:inherit;font-size:14px;height:38px;min-width:0;width:100%;max-width:none;border:1px solid #cedae4;border-radius:8px;background:white;color:var(--ink);padding:5px 10px}
+.paperEntry{align-items:flex-end;justify-content:flex-start}
+.paperEntry .btn{min-height:38px}
+.paperEntry .deskWide{flex:1 1 220px}
+.paperIntro{align-items:center;padding:30px;grid-template-columns:1.2fr 1fr;gap:32px}
+.paperIntro h2{font-size:23px;margin:9px 0 12px}
+.paperIntro p{margin-bottom:15px}
+.paperProcess{display:grid;border-radius:14px;gap:5px;background:#eff8f7;padding:18px 21px}
+.paperProcess b{color:#145e5a}
+.paperProcess small+b{margin-top:10px}
+#paperStatus{color:#99561a}
+.deskV2 .lensPlot:has(.swingRead) #ohlcChart{height:clamp(290px,25vw,405px)}
+.deskSwitch,.swingRead{font-size:12px}
+.deskSwitch .seg button{font-size:12px;padding:4px 12px}
+.swingRead{color:#566b80}
+.swingBands{gap:11px}
+.swingBands>div{border-radius:10px;background:#eff8f6;padding:11px 14px;color:#00746b}
+.swingBands>.ceiling{background:#fff6ec;color:#9b511c}
+.swingBands small,.swingBands span{font-size:12px;color:inherit}
+.swingBands strong{font-size:20px;margin:2px 0;letter-spacing:.015em}
+.swingSignals{gap:13px 9px;border-top:1px solid var(--line);padding:12px 0}
+.swingSignals b{font-size:14px;margin-top:3px}
+.deskV2 .lensAnalysis{align-items:start}
+.deskV2 .lensPlot .deskSub{font-size:12px}
+.deskV2 .lensNav .seg button{padding-inline:clamp(8px,1vw,16px)}
+.deskV2 .lensNav{flex-wrap:wrap}
+@media(max-height:840px) and (min-width:1001px){
+ .deskV2 #side nav button{min-height:30px;height:34px;font-size:13px}
+ .deskV2 #side nav h5{margin:9px 0 3px}
+ .deskV2 .sidefoot{padding-top:10px;padding-bottom:12px}
+}
+@media(max-width:1160px){
+ .trialControls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .deskPanel{padding:18px}
+ .deskTwin{grid-template-columns:minmax(0,1fr);gap:0}
+ .deskMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .swingSignals b{font-size:13px}
+}
+@media(max-width:740px) {
+ .deskPanel,.deskStatus{padding:14px}
+ .deskV2 .lensNav .seg{display:flex;flex-wrap:wrap;justify-content:flex-start}
+ .deskV2 .lensNav .seg button{padding:7px 10px;flex:1 0 auto}
+ .deskHeading h1{font-size:23px}
+ .deskStock .actions{margin-left:0}
+ .deskStatus .deskLine>div{gap:6px 10px}
+ .deskMetrics,.paperIntro,.deskFact{padding:12px;gap:12px}
+ .paperIntro{grid-template-columns:1fr}
+ .deskFact{padding:0;grid-template-columns:1fr;gap:4px}
+ .deskFact span{margin-bottom:5px}
+ .deskSwitch .seg button{padding:4px 7px}
+ .deskLine{gap:7px}
+ .swingBands>div{padding:9px}
+ .swingBands strong{font-size:16px}
+ .swingBands span{font-size:11px}
+ .swingSignals{grid-template-columns:repeat(2,1fr)}
+ .deskScroll th,.deskScroll td{padding-inline:10px}
+ .deskPanel .seg button{padding:6px 9px;font-size:12px}
+ .trialControls{gap:11px}
+ .trialControls select{font-size:13px;padding-inline:6px}
+ .deskSub,.deskText p,.deskPanel p,.deskPanel li{font-size:12px}
+}
+@media(max-width:400px){
+ .trialControls label{grid-column:1/-1}
+ .swingBands{gap:6px}
+ .swingBands strong{font-size:14px}
+ .deskMetrics strong{font-size:16px}
+}
+@media print{
+ .deskV2 .deskScroll,.deskV2 .deskPanel{max-height:none;overflow:visible}
+ .deskV2 .deskLive{display:none}
+ .deskPanel details>*{display:block}
+}
+
+.deskV2 #content>.deskPanel,.deskV2 #content>.deskHeading,.deskV2 #content>.deskStatus,.deskV2 #content>.deskTwin .deskPanel{margin-block:0}
+.deskV2 .deskTwin{gap:var(--gap)}
+.deskV2 .lensSummary .deskStock{padding:12px clamp(14px,1.65vw,25px);margin:0}
+.deskV2 .lensSummary .deskStock .btn{min-height:32px}
+.deskV2 .deskSub+.deskLine{margin-top:4px}
+.deskV2 #content>.deskStatus:empty{display:none}
+.deskV2 .deskSwitch .seg{max-width:100%}
+.deskV2 .deskScroll th,.deskV2 .deskScroll td{height:auto}
+.deskV2 .deskScroll td{max-width:48rem}
+.deskV2 .deskScroll td:has(details){max-width:none}
+.deskV2 .deskScroll td:has(.deskMemo){white-space:normal;min-width:145px}

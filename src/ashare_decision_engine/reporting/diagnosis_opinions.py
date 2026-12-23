@@ -106,7 +106,47 @@ def _opinion(
                 {symbol: detail},
             )
             center = {**center, "funding": latest}
+    confirmation: Row = {}
+    if data.get("workbench", {}).get("confirmTurnover"):
+        from ashare_decision_engine.features import diagnosis_confirmation
+
+        projected, log = diagnosis_confirmation.complete(center, symbol, detail, context)
+        if window := data["workbench"].get("orders", {}).get(symbol):
+            from ashare_decision_engine.orchestration import diagnosis_orders
+
+            projected, status = diagnosis_orders.apply(center, symbol, projected, window)
+            log["orders"] = status
+        if log["added"] or log.get("orders", {}).get("status") == "CONFIRMED":
+            report = inspect_stock(data, stock, projected)
+        if log.get("orders", {}).get("status") == "DISPUTED":
+            report = {
+                **report,
+                "gaps": report["gaps"] + ["五日大单金额或收盘价与其他记录不一致"],
+                "state": report["state"]
+                if report["state"] in {"SPECIAL", "VETO"}
+                else "UNVERIFIED",
+            }
+        confirmation = dict(confirmation=log, confirmedReport=report)
     clocks = [center["observed"]]
+    if sample := confirmation.get("confirmation", {}).get("orders"):
+        clocks.append(sample["observed"])
+    if curve := data.get("workbench", {}).get("curve"):
+        clocks.append(curve["observed"])
+        confirmation["yieldCheck"] = curve["sha"]
+        if status := data["workbench"].get("continuity"):
+            if status["current"] != bundle:
+                raise ValueError("wrong yield history for opinion")
+            confirmation["yieldHistory"] = status["sha"]
+            clocks.append(status["finished"])
+        if curve["conflicts"]:
+            report = {
+                **report,
+                "gaps": report["gaps"] + ["中债和辅助来源的十年期收益率不一致"],
+                "state": report["state"]
+                if report["state"] in {"SPECIAL", "VETO"}
+                else "UNVERIFIED",
+            }
+            confirmation["confirmedReport"] = report
     if detail:
         clocks.append(detail["decision_time"])
     if context:
@@ -135,7 +175,22 @@ def _opinion(
     if local and datetime.fromisoformat(local["completed"]) > when:
         raise ValueError("later sentiment receipt")
     result = _judgment(stock, center, report, model or local, documents)
+    extra: Row = dict(confirmation)
+    if "workbench" in data:
+        from ashare_decision_engine.reporting.diagnosis_dossier import derive
+
+        extra["dossier"] = derive(
+            layout.reports,
+            stock,
+            context,
+            documents,
+            model,
+            result,
+            data["workbench"].get("enterprise"),
+            observed,
+        )
     return dict(
+        **extra,
         version=agent_diagnosis.VERSION,
         symbol=symbol,
         day=center["market"]["day"],
@@ -230,9 +285,11 @@ def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
             center.get("quarterly", {}).get("rows", {}).get(symbol),
             detail=detail,
         )
+    from ashare_decision_engine.reporting.diagnosis_dossier import bind_for_replay
+
     actual = _opinion(
         layout,
-        data,
+        bind_for_replay(layout.reports, data, obj),
         bundle=obj["bundle"],
         symbol=symbol,
         detail=detail,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -86,12 +86,31 @@ class ReviewCache:
                 item = json.loads(job.updates[-1]) if job.updates else {}
             return dict(item) if item.get("stage") == "FINAL" else None
 
+    def _orders(self, symbol: str, detail: Row) -> None:
+        """Keep a per-server supplement for a search outside the prepared shortlist."""
+        windows = self.data.get("workbench", {}).get("orders")
+        if (
+            not isinstance(windows, dict)
+            or "flow" not in detail
+            or len(detail["flow"]) == 5
+            or (symbol in windows and not windows[symbol].get("error"))
+        ):
+            return
+        from ashare_decision_engine.orchestration import diagnosis_orders as orders
+
+        days = self.data["center"]["market"]["days"][-5:]
+        key = orders.reconcile(self.layout.reports, days, {symbol}, True, lambda _: None)[symbol]
+        item = orders.load(self.layout.reports, symbol, days, key)
+        with self.lock:
+            windows[symbol] = item
+
     def _run(self, symbol: str, job: _Job) -> None:
         cached = False
         try:
             days = self.data["center"]["market"]["days"]
             for event in detail_events(self.layout, symbol, days):
                 if event["stage"] == "FINAL":
+                    self._orders(symbol, event["detail"])
                     packet = save_review(
                         self.layout, self.bundle, self.data, symbol, event["detail"]
                     )
@@ -202,6 +221,8 @@ def create_center(
     port: int,
     network: bool,
     repo: Path | None = None,
+    pulse: Callable[[bool], Row] | None = None,
+    validation: Callable[[str], bytes] | None = None,
 ) -> FastAPI:
     if network and data["sample"]:
         raise ValueError("fictional examples cannot be sent to public providers")
@@ -209,6 +230,10 @@ def create_center(
     token = token_urlsafe(32) if network else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     raw = render(data, session=token)
+    if "orders" in data.get("workbench", {}):
+        # Interactive stock requests may add receipts. Never mutate the pinned HTML inputs.
+        layer = data["workbench"]
+        data = {**data, "workbench": {**layer, "orders": dict(layer["orders"])}}
     stock_cache = ReviewCache(layout, bundle, data)
     context_cache = ContextCache(layout, bundle, data)
     analyzed: dict[str, Row] = {}
@@ -221,13 +246,43 @@ def create_center(
         "Content-Security-Policy": "frame-ancestors 'none'",
     }
 
+    if validation is not None:
+        from ashare_decision_engine.interfaces.validation_render import link
+
+        if not token or pulse is None or "workbench" not in data:
+            raise ValueError("validation requires the foreground workbench")
+        raw = link(raw)
+
+        @app.get("/validation")
+        def monthly_review(request: Request) -> Response:
+            if request.headers.get("host") != host or not token:
+                raise HTTPException(403, "local only")
+            return Response(content=validation(token), media_type="text/html", headers=headers)
+
+    if pulse is not None and "workbench" in data:
+        # The local launcher can discover an existing operator session without
+        # retrieving the HTML, session token, stock selection or personal data.
+        @app.head("/")
+        def version(request: Request) -> Response:
+            if request.headers.get("host") != host:
+                raise HTTPException(403, "local only")
+            return Response(
+                headers={
+                    **headers,
+                    "X-Research-View": data["workbench"]["version"],
+                    **({"X-Research-Validation": "2.1"} if validation else {}),
+                    "X-Research-Seed": data["workbench"]["seed"],
+                    "X-Research-Workspace": data["workbench"].get("sha", ""),
+                }
+            )
+
     @app.get("/")
     def home(request: Request) -> Response:
         if request.headers.get("host") != host:
             raise HTTPException(403, "local only")
         return Response(content=raw, media_type="text/html", headers=headers)
 
-    def authorize(symbol: str, request: Request) -> None:
+    def check_session(request: Request) -> None:
         h = request.headers
         if (
             not token
@@ -237,6 +292,20 @@ def create_center(
             or h.get("sec-fetch-site", "same-origin") != "same-origin"
         ):
             raise HTTPException(403, "local research session required")
+
+    if pulse is not None:
+
+        @app.post("/local/refresh")
+        def check_update(request: Request) -> Response:
+            check_session(request)
+            return Response(
+                content=canonical_json_bytes(pulse(request.headers.get("x-repair") == "1")),
+                media_type="application/json",
+                headers=headers,
+            )
+
+    def authorize(symbol: str, request: Request) -> None:
+        check_session(request)
         if symbol not in data["center"]["rows"]:
             raise HTTPException(404, "outside this universe")
         if last_cutoff(datetime.now(UTC)) > date.fromisoformat(data["center"]["through"]):
@@ -353,4 +422,10 @@ def create_center(
         snapshot=agent_snapshot,
         lock=consent_lock,
     )
+    if "workbench" in data and not data["sample"]:
+        from ashare_decision_engine.interfaces import diagnosis_paper_api
+
+        diagnosis_paper_api.register(
+            app, layout, data, bundle, headers=headers, authorize=authorize, snapshot=agent_snapshot
+        )
     return app
