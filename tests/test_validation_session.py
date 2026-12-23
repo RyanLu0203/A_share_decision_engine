@@ -294,3 +294,42 @@ def test_validation_view_is_opt_in_local_and_read_only(local, monkeypatch):
     ) as client:
         assert "X-Research-Validation" not in client.head("/").headers
         assert client.get("/validation").status_code == 404
+
+
+def test_next_signal_and_later_settlements_cannot_mutate_the_original_tape(local):
+    """A reused list must still match all on-disk checkpoints when another close arrives."""
+    from ashare_decision_engine.backtest import validation_review
+
+    items = start(local)
+    sealed = []
+    for n in range(6):
+        Clock.current = day(n + 1) + "T19:01:00+08:00"
+        before = deepcopy(items)
+        validation_accounts.replay(items)
+        assert items == before == j.load(local.reports, SEED)
+        observations = settle(n, tape={CODE: bar(opening=1000 + n)})
+        j.append(local.reports, SEED, items, "CLOSE", {}, observations)
+        j.append(
+            local.reports,
+            SEED,
+            items,
+            "SIGNAL",
+            dict(workspace=SPACE),
+            snapshot(n + 1) | dict(asOf=Clock.current),
+        )
+        snapshot_copy = deepcopy(items)
+        first = validation_accounts.replay(items)
+        assert items == snapshot_copy == j.load(local.reports, SEED)
+        assert observations["bars"][day(n + 1)][CODE]["open"] == 1000 + n
+        first.latest[CODE]["close"] = 99
+        assert items == snapshot_copy
+        second = validation_accounts.replay(items)
+        assert first.history == second.history and len(second.history) == n + 1
+        result = validation_review.review(second)
+        assert len(result["cumulative"]["accounts"]) == 20
+        refs = report.close_months(local.reports, items, result["months"])
+        if sealed:
+            assert refs == sealed
+        sealed = refs
+    assert len(sealed) == 1 and sealed[0]["month"] == day(0)[:7]
+    assert len(items) == 13 and items == j.load(local.reports, SEED)
