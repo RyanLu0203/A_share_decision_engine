@@ -175,9 +175,29 @@ flowchart TB
 | FULL_HARD | 4.92% | −31.96% | −5.68% |
 
 - **继续保留 C 与 R6 作为对照。** 技术严格过滤使 5 只标准成本组年化比 R6 低约 10.36 个百分点，最大回撤更深。趋势组的低回撤伴随明显的收益损失。增设回补确认相对 HYBRID_FLOW 年化低 0.40 个百分点，回撤改善约 0.004 个百分点。
-- **企业价值倍数作为复核。** 5 只标准成本下混合相对同池原估值年化高 0.54 个百分点，回撤收窄 1.94 个百分点，月收益差经 Newey–West 调整后的 95% 区间为 −0.243 至 +0.359 个百分点。8 只同档年化差 +0.55 个百分点，回撤改善 2.31 个百分点。四种持股数和成本组合的区间都跨零，后半段也未持续领先。未作多重比较校正。
+- **企业价值倍数作为复核。** 5 只标准成本下混合相对同池原估值年化高 0.54 个百分点，回撤收窄 1.94 个百分点，月收益差经 Newey–West 调整后的 95% 区间为 −0.243 至 +0.359 个百分点。8 只同档年化差 +0.55 个百分点，回撤改善 2.31 个百分点。四种持股数和成本组合的区间都跨零，后半段也未持续领先。原表保留单项区间，跨方案校正另附。
 - **边界。** 年度历史档案中有 56,955 份观测，倍数条件可用 41,608 份，直接报表标记 8,780 份。历史营业利润加折旧摊销等代理与当前净利息核对口径有差异。此实验没有为当前网页双评分或实时 EV 算法提供等价历史收益。没有合格历史新闻配对。
 - **复核。** 原有六组共 57,912 个账户日逐一比对。38 项公司行动异常保留警告，B 和 E 共 8 个账户涉及一项每股现金分红精度差。按[发行人分配公告第 3 页](https://pdf.dfcfw.com/pdf/H2_AN202106251499975801_1.pdf#page=3)复算，期末净值变化最大不足 0.007 元，未改变持股。不能由此推断其他公司行动无误。
+
+### 追加复核　多重比较与滚动回撤
+
+`scripts/diagnosis_sensitivity.py` 只读取已经冻结的开发期比较结果。先逐账户复核完整日历、月收益复利、年化与最大回撤，再按相同月份配对。结果与原有收益表分开保存，未访问独立测试期。
+
+- 340 行对照统一作为一个检验族。对 119 个月的净收益差使用 [Newey–West](https://www.nber.org/papers/t0055) 标准误，Bartlett 权重、三阶滞后和双侧正态近似。按 [Holm 方法](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)由小到大排序，第 i 项先乘以 341 − i，再取至该项的最大值并截到 1。多因子筛选的动机见 [Harvey、Liu 与 Zhu](https://www.nber.org/papers/w20592)。
+- 四组 D 对 R6 的月收益完全相同，统计量无法估计。校正时保守地以 1 占位，展示时留空。D 在 C 的筛选上要求净利润与归母净利润均为正。全部行业候选从 6,492 条降至 6,473 条，但两档持仓的 119 次入选结果均相同。两者采用同一 R6 仓位路径，9,652 个账户日和 6,107 行模拟订单逐条一致。
+- 原先有 71 个双侧区间低于零，没有高于零的区间。校正后的最小 p 值为 0.8068。这个结果不证明方案等效，也不包含在开发样本上做过的所有历史探索。对最大回撤不报告显著性。
+- 从每个窗口开始前的收盘净值起算，首期从初始本金起算。按 252 个交易日年化，用逐日净值计算窗内最大回撤。下表为 5 只、标准成本下，收益严格更高且回撤严格更浅的窗口数。窗口逐月平移并相互重叠，仅描述历史路径。
+
+| 方案 / 对照 | 36 个月，共 84 窗 | 60 个月，共 60 窗 |
+|---|---:|---:|
+| R6 / C | 27 | 17 |
+| ZONES / R6 | 28 | 5 |
+| TECH / R6 | 24 | 0 |
+| EV / MATCH | 15 | 1 |
+| HYBRID / MATCH | 44 | 46 |
+| FULL_CONFIRM / HYBRID_FLOW | 14 | 0 |
+
+R6 相对 C 的 60 个五年窗口里回撤都更浅，但年化仅 17 个窗口更高。技术门槛和回补限制可能牺牲反弹，仍保留原基准。这里没有以窗口数量重新训练策略。
 
 ## 模拟账户与复盘
 
@@ -201,13 +221,15 @@ uv run --no-sync ashare-decision diagnose paper "$SEED"
 uv run --no-sync ashare-decision diagnose paper "$SEED" --settle --allow-network
 ```
 
-历史研究另需原始授权档案和匹配的 [V4 基准](FLOW_STUDY.md)、宏观、资金、联合实验与年度估值结果。`DATABASE` 为只读历史库。`STUDY` 是生成目录名，`BANDS` 是区间检验摘要。首次生成区间记录后，使用 `--study` 新建工作台即可一并载入。
+历史研究另需原始授权档案和匹配的 [V4 基准](FLOW_STUDY.md)、宏观、资金、联合实验与年度估值结果。`DATABASE` 为只读历史库。`STUDY` 是生成目录名，`BANDS` 是区间检验摘要。多重比较和滚动检验由 `SENSITIVITY` 指定，本次回执为 `5742ffe7f9576733a3eb728e6c0e8f3ad14e7bcfcf8c485b6685df690a11501f`。首次生成区间记录后，使用 `--study` 新建工作台即可一并载入。
 
 ```bash
 uv run --no-sync python scripts/diagnosis_study.py --database "$DATABASE"
 uv run --no-sync python scripts/diagnosis_study.py --database "$DATABASE" --replay "$STUDY"
 uv run --no-sync python scripts/diagnosis_band_study.py --database "$DATABASE" --study "$STUDY"
 uv run --no-sync python scripts/diagnosis_band_study.py --database "$DATABASE" --study "$STUDY" --replay "$BANDS"
+uv run --no-sync python scripts/diagnosis_sensitivity.py --study "$STUDY"
+uv run --no-sync python scripts/diagnosis_sensitivity.py --study "$STUDY" --replay "$SENSITIVITY"
 uv run --no-sync ashare-decision diagnose workspace "$SEED" --watch 002236.SZ --study "$STUDY"
 ```
 
