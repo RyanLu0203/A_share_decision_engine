@@ -139,3 +139,49 @@ def test_veto_is_not_also_counted_as_waiting_for_technical_entry():
     for ledger in trial.books.values():
         assert ledger.daily[-1]["stopped"] == [CODE]
         assert not ledger.daily[-1]["waiting"] and not ledger.trades
+
+
+@pytest.mark.parametrize("side", ["support", "resistance"])
+def test_disappearing_nearest_zone_is_rejected_even_with_consistent_screen(side):
+    prices, days = fixture()
+    z = screen.evaluate_prices(prices, {})
+    assert z[side] is not None
+    z[side] = None
+    z["researchFlags"] = {k: dict(enter=a, exit=b) for k, (a, b) in screen.screens(z).items()}
+    with pytest.raises(ValueError, match="technical evidence"):
+        verify(prices, z, days, 1000)
+
+
+def test_well_formed_but_more_distant_pressure_is_not_the_nearest_zone():
+    prices, days = fixture()
+    for i, bar in enumerate(prices["adjusted"]):
+        if i % 20 == 2:
+            bar[2] = 11.9
+    z = screen.evaluate_prices(prices, {})
+    verify(prices, z, days, 1000)
+    assert z["resistance"]["level"] == 11
+    candidates = screen._candidates(
+        [screen.Candle(*row, volume=100) for row in prices["adjusted"][-120:-1]],
+        z["priorAtr"] * screen.CONFIG["radiusAtr"],
+    )
+    z["resistance"] = next(r for r in candidates if r["level"] == 11.9)
+    with pytest.raises(ValueError, match="technical evidence"):
+        verify(prices, z, days, 1000)
+
+
+def test_removing_one_real_pivot_and_rewriting_the_hit_count_is_detected():
+    prices, days = fixture()
+    z = screen.evaluate_prices(prices, {})
+    z["support"]["tests"].pop(1)
+    z["support"]["hits"] -= 1
+    with pytest.raises(ValueError, match="technical evidence"):
+        verify(prices, z, days, 1000)
+
+
+def test_no_qualified_levels_in_flat_price_history():
+    prices, days = fixture()
+    for row in prices["adjusted"]:
+        row[1:] = [10.0] * 4
+    z = screen.evaluate_prices(prices, {})
+    assert z["support"] is None and z["resistance"] is None
+    verify(prices, z, days, 1000)

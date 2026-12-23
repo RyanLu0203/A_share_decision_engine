@@ -62,28 +62,58 @@ def _direction(bars: Bars, zones: Row) -> None:
         _same(zones[name], 100 * changes[-1] / true_range[-1] if true_range[-1] else 0.0)
 
 
-def _pivots(prior: Bars, band: Row, radius: float) -> None:
-    tests = band["tests"]
+type Contact = tuple[int, float, str]
+
+
+def _nearest(prior: Bars, radius: float) -> tuple[list[Contact], list[Contact]]:
+    """Independently enumerate *all* confirmed extrema so a closer band cannot be omitted."""
+    if radius <= 0:
+        return [], []
     wing = CONFIG["wing"]
-    _require(len(tests) == band["hits"] and len(tests) >= CONFIG["minTouches"] and radius > 0)
-    dates = [b[0] for b in prior]
-    previous = -CONFIG["spacing"]
-    values = []
-    for test in tests:
-        _require(test["day"] in dates and test["kind"] in ("high", "low"))
-        i = dates.index(test["day"])
-        _require(i - previous >= CONFIG["spacing"] and wing <= i < len(prior) - wing)
-        _require(test["confirmed"] == dates[i + wing])
-        sign, field = (1, 2) if test["kind"] == "high" else (-1, 3)
-        value = prior[i][field]
+    contacts: list[Contact] = []
+    # A tied maximum or minimum is not a strict swing. Today cannot be a confirming bar.
+    for start in range(len(prior) - 2 * wing):
+        index = start + wing
+        window = prior[start : index + wing + 1]
+        for col, kind, extreme in ((2, "high", max), (3, "low", min)):
+            observed = [bar[col] for bar in window]
+            value = observed[wing]
+            if value == extreme(observed) and observed.count(value) == 1:
+                contacts.append((index, value, kind))
+
+    groups: list[tuple[float, list[Contact]]] = []
+    # Partition by distance to the lowest remaining price, not distance to the last pivot.
+    # Sort contacts chronologically within each partition and enforce trading-day spacing.
+    while contacts:
+        floor = min(c[1] for c in contacts)
+        group = sorted(c for c in contacts if c[1] - floor <= radius)
+        contacts = [c for c in contacts if c[1] - floor > radius]
+        independent: list[Contact] = []
+        for c in group:
+            if not independent or c[0] - independent[-1][0] >= CONFIG["spacing"]:
+                independent.append(c)
+        if len(independent) >= CONFIG["minTouches"]:
+            groups.append((median(v for _, v, _ in independent), independent))
+
+    previous = prior[-1][4]
+    # Complete-link groups occupy strictly increasing, disjoint price ranges.
+    support = next((c for mid, c in reversed(groups) if mid < previous), [])
+    resistance = next((c for mid, c in groups if mid >= previous), [])
+    return support, resistance
+
+
+def _check_band(prior: Bars, band: Row | None, radius: float, expected: list[Contact]) -> None:
+    if band is None:
+        _require(not expected)
+        return
+    tests = band["tests"]
+    _require(type(band["hits"]) is int and len(tests) == band["hits"] == len(expected) > 0)
+    for test, (index, value, kind) in zip(tests, expected, strict=True):
+        _require(test["kind"] == kind and test["day"] == prior[index][0])
+        _require(test["confirmed"] == prior[index + CONFIG["wing"]][0])
         _same(test["value"], value)
-        _require(
-            all(sign * value > sign * prior[i + j][field] for j in range(-wing, wing + 1) if j)
-        )
-        previous = i
-        values.append(value)
-    _require(band["confirmed"] == tests[-1]["confirmed"] and max(values) - min(values) <= radius)
-    mid = median(values)
+    _require(band["confirmed"] == tests[-1]["confirmed"])
+    mid = median(v for _, v, _ in expected)
     _same(band["level"], mid)
     _same(band["low"], mid - radius)
     _same(band["high"], mid + radius)
@@ -128,11 +158,12 @@ def _checks(prices: Row, z: Row, sessions: list[str], close_fen: int) -> None:
     )
 
     support, resistance = z["support"], z["resistance"]
-    for band in (support, resistance):
-        if band is not None:
-            _pivots(bars[:-1], band, CONFIG["radiusAtr"] * z["priorAtr"])
-    _require(support is None or support["level"] < prev)
-    _require(resistance is None or resistance["level"] >= prev)
+    _require(z["available"] is True and z["policy"] == CONFIG and z["count"] == len(bars))
+    radius = CONFIG["radiusAtr"] * z["priorAtr"]
+    prior = bars[:-1]
+    nearest = _nearest(prior, radius)
+    for band, contacts in zip((support, resistance), nearest, strict=True):
+        _check_band(prior, band, radius, contacts)
     margin = CONFIG["confirmAtr"] * z["priorAtr"]
     below = support is not None and last < support["low"] - margin
     bounce = (
@@ -140,11 +171,9 @@ def _checks(prices: Row, z: Row, sessions: list[str], close_fen: int) -> None:
         and support["low"] - margin <= bars[-1][3] <= support["high"]
         and last > max(prev, support["high"])
     )
-    breakout = (
-        resistance is not None
-        and last > resistance["high"] + margin
-        and z["volumeRatio"] >= CONFIG["breakoutRatio"]
-    )
+    above = resistance is not None and last > resistance["high"] + margin
+    _require(z["above"] is above)
+    breakout = above and z["volumeRatio"] >= CONFIG["breakoutRatio"]
     _require(z["below"] is below and z["bounce"] is bounce and z["breakout"] is breakout)
     room = resistance is None or resistance["low"] - last > CONFIG["headroomAtr"] * z["priorAtr"]
     strong = last >= z["ma20"] >= z["ma60"] and z["plusDI"] > z["minusDI"]
