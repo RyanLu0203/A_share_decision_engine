@@ -31,13 +31,25 @@ def is_postgres_locator(path: Path, *, allow_empty_legacy: bool = False) -> bool
     return header != SQLITE_HEADER and not (allow_empty_legacy and header == b'')
 
 
+def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError('duplicate locator field')
+    return result
+
+
 def read_locator(path: Path) -> dict[str, Any]:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError('PostgreSQL state locator must be an owner-only regular file')
     if info.st_size > 16_384:
         raise ValueError('PostgreSQL state locator exceeds size limit')
-    payload = json.loads(path.read_text(encoding='utf-8'))
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError):
+        # Keep the diagnostic stable for owner-only files. The parser's exception
+        # can contain bytes or field names from a private local registry.
+        raise ValueError('malformed PostgreSQL state locator') from None
     if (not isinstance(payload, dict)
         or set(payload) != {'format', 'root', 'schema', 'locator', 'backup'}
         or payload['format'] != FORMAT
