@@ -135,7 +135,22 @@ def _opinion(
     if local and datetime.fromisoformat(local["completed"]) > when:
         raise ValueError("later sentiment receipt")
     result = _judgment(stock, center, report, model or local, documents)
+    extra: Row = {}
+    if "workbench" in data:
+        from ashare_decision_engine.reporting.diagnosis_dossier import derive
+
+        extra["dossier"] = derive(
+            layout.reports,
+            stock,
+            context,
+            documents,
+            model,
+            result,
+            data["workbench"].get("enterprise"),
+            observed,
+        )
     return dict(
+        **extra,
         version=agent_diagnosis.VERSION,
         symbol=symbol,
         day=center["market"]["day"],
@@ -230,9 +245,11 @@ def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
             center.get("quarterly", {}).get("rows", {}).get(symbol),
             detail=detail,
         )
+    from ashare_decision_engine.reporting.diagnosis_dossier import bind_for_replay
+
     actual = _opinion(
         layout,
-        data,
+        bind_for_replay(layout.reports, data, obj),
         bundle=obj["bundle"],
         symbol=symbol,
         detail=detail,
