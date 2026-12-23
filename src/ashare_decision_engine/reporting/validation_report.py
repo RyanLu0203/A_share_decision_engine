@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ashare_decision_engine.backtest import validation_accounts, validation_review
 from ashare_decision_engine.backtest.validation_plan import HORIZONS, PROTOCOL, VERSION
+from ashare_decision_engine.backtest.validation_reconciliation import reconcile
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration.diagnosis_market import load_panel
 from ashare_decision_engine.reporting import diagnosis_agent_audit as audit
@@ -188,6 +189,7 @@ def build(layout: LakeLayout, seed: str, *, save: bool = False, verify: bool = F
         trial = validation_cycle.verify(layout, seed, items)
     else:
         trial = validation_accounts.replay(items)
+        reconcile(trial, items)
     signal = journal.previous_signal(items)
     if signal is None:
         raise ValueError("missing inception record")

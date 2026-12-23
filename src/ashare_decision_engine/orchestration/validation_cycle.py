@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from ashare_decision_engine.backtest import validation_accounts as accounts
 from ashare_decision_engine.backtest.validation_plan import VERSION
+from ashare_decision_engine.backtest.validation_reconciliation import reconcile
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration import (
     diagnosis_market,
@@ -30,6 +31,7 @@ from ashare_decision_engine.storage._decision_snapshot_io import (
 from ashare_decision_engine.storage.layout import LakeLayout
 
 _REASONS = {
+    "simulated settlement did not reconcile": "成交、费用或收盘权益未通过独立复核。仍保留上次结算。",
     "technical evidence mismatch": "量价、均线或支撑压力区未通过独立复算。本次信号暂不登记。",
     "a fresh monthly public archive is required": "月度估值资料已过期。需要新一期公开月报。",
     "monthly C formation revised": "同一形成日的 C 组基础数据发生变化。保留原名单。",
@@ -119,6 +121,7 @@ def settle(
     )
     payload = _settled(layout, trial, panel, refs, at)
     trial.accept("CLOSE", payload)
+    reconcile(trial, [*items, dict(kind="CLOSE", data=payload)])
     return journal.append(layout.reports, seed, items, "CLOSE", refs, payload)
 
 
@@ -142,6 +145,7 @@ def verify(layout: LakeLayout, seed: str, items: list[Row]) -> accounts.Trial:
         if canonical_json_bytes(actual) != canonical_json_bytes(item["data"]):
             raise ValueError("validation replay differs")
         trial.accept(kind, actual)
+    reconcile(trial, items)
     return trial
 
 
