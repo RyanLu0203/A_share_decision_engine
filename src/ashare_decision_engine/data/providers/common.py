@@ -23,6 +23,10 @@ from ashare_decision_engine.data.contracts import (
 Clock = Callable[[], datetime]
 
 
+class NoObservationError(ValueError):
+    """A scoped query succeeded, but the publisher returned no row. Never implies zero."""
+
+
 class ProviderErrorCategory(StrEnum):
     """Stable, non-secret provider failure categories."""
 

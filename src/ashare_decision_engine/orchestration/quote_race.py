@@ -20,6 +20,7 @@ type QuoteFetcher = Callable[[str, str, date], dict[str, str]]
 SOURCE_ERRORS = frozenset(
     {
         "START_FAILED",
+        "NO_RECORD",
         "FETCH_FAILED",
         "MISSING_DEPENDENCY",
         "INVALID_RESPONSE",
@@ -65,6 +66,12 @@ def _worker(
                 sender.send(({}, "INVALID_RESPONSE"))
             else:
                 sender.send((values, None))
+        except ValueError as exc:
+            from ashare_decision_engine.data.providers.common import NoObservationError
+
+            sender.send(
+                ({}, "NO_RECORD" if isinstance(exc, NoObservationError) else "FETCH_FAILED")
+            )
         except ImportError:
             sender.send(({}, "MISSING_DEPENDENCY"))
         except Exception:

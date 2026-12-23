@@ -34,6 +34,10 @@ def _synthetic(provider: str, symbol: str, trade_date: date) -> dict[str, str]:
         os.write(1, _SECRET.encode())
         os.write(2, _SECRET.encode())
         raise RuntimeError(_SECRET)
+    elif provider == "absent":
+        from ashare_decision_engine.data.providers.common import NoObservationError
+
+        raise NoObservationError(_SECRET)
     elif provider == "missing":
         raise ModuleNotFoundError(_SECRET)
     elif provider == "invalid":
@@ -72,14 +76,18 @@ def test_streams_first_success_while_other_provider_is_blocked(tmp_path: Path) -
 def test_failures_are_isolated_and_sanitized(capfd: pytest.CaptureFixture[str]) -> None:
     attempts = list(
         race_quotes(
-            ("ok", "raise", "missing", "invalid", "crash"), "000001.SZ", _DAY, fetch=_synthetic
+            ("ok", "raise", "missing", "invalid", "crash", "absent"),
+            "000001.SZ",
+            _DAY,
+            fetch=_synthetic,
         )
     )
-    assert len(attempts) == 5
+    assert len(attempts) == 6
     assert {a.provider: a.error for a in attempts} == {
         "ok": None,
         "raise": "FETCH_FAILED",
         "missing": "MISSING_DEPENDENCY",
+        "absent": "NO_RECORD",
         "invalid": "INVALID_RESPONSE",
         "crash": "WORKER_EXIT",
     }

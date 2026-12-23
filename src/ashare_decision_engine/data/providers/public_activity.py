@@ -9,6 +9,7 @@ from decimal import Context, Decimal, InvalidOperation, localcontext
 from time import monotonic
 from typing import Any
 
+from ashare_decision_engine.data.providers.common import NoObservationError
 from ashare_decision_engine.data.quote_review import check_scope
 
 ENDPOINTS = {
@@ -92,6 +93,10 @@ def _one(value: object) -> bool:
     return type(value) is int and value == 1
 
 
+def _empty_page(count: object, pages: object, page: object) -> bool:
+    return type(count) is int and count == 0 and type(pages) is int and pages == 0 and _one(page)
+
+
 def _szse(code: str, day: str) -> dict[str, str]:
     response = _get(
         "szse_margin",
@@ -106,9 +111,20 @@ def _szse(code: str, day: str) -> dict[str, str]:
     )
     table = _single(response)
     meta = table["metadata"]
-    row = _single(table["data"])
     conditions = {item["name"]: item["defaultValue"] for item in meta["conditions"]}
     columns = meta["cols"]
+    if (
+        table.get("error") is None
+        and meta["catalogid"] == "1837_xxpl"
+        and meta["tabkey"] == "tab2"
+        and meta["subname"] in ("", day)
+        and len(meta["conditions"]) == 2
+        and conditions == {"txtDate": day, "txtZqdm": code}
+        and table["data"] == []
+        and _empty_page(meta["recordcount"], meta["pagecount"], meta["pageno"])
+    ):
+        raise NoObservationError("no matching SZSE margin row")
+    row = _single(table["data"])
     if (
         table.get("error")
         or meta["catalogid"] != "1837_xxpl"
@@ -144,8 +160,18 @@ def _sse(code: str, day: str) -> dict[str, str]:
             "pageHelp.pageNo": "1",
         },
     )
-    row = _single(response["result"])
     page = response["pageHelp"]
+    if (
+        response["result"] == page["data"] == []
+        and response.get("actionErrors") == []
+        and response.get("fieldErrors") == {}
+        and response["tabType"] == "mxtype"
+        and response["detailsDate"] == compact
+        and response["stockCode"] == code
+        and _empty_page(page["total"], page["pageCount"], page["pageNo"])
+    ):
+        raise NoObservationError("no matching SSE margin row")
+    row = _single(response["result"])
     if (
         response.get("actionErrors")
         or response.get("fieldErrors")

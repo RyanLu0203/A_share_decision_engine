@@ -294,3 +294,39 @@ def test_upstream_failures_never_leak_or_retry(upstream, response):
         _read(upstream, "eastmoney_flow", SZ, response)
     assert "private diagnostic" not in str(failure.value)
     assert len(upstream[0]) == 1
+
+
+@pytest.mark.parametrize("venue", ["sse", "szse"])
+@pytest.mark.parametrize("corrupt", [None, "date", "pages", "code", "errors"])
+def test_only_exact_empty_exchange_page_is_no_record(upstream, venue, corrupt):
+    from ashare_decision_engine.data.providers.common import NoObservationError
+
+    if venue == "sse":
+        payload = _sse()
+        payload["result"] = []
+        payload["pageHelp"].update(data=[], total=0, pageCount=0)
+        if corrupt == "date":
+            payload["detailsDate"] = "20250101"
+        if corrupt == "pages":
+            payload["pageHelp"]["total"] = False
+        if corrupt == "code":
+            payload["stockCode"] = "601000"
+        if corrupt == "errors":
+            payload["fieldErrors"] = {"error": "unknown"}
+    else:
+        payload = _szse()
+        table = payload[0]
+        table["data"] = []
+        meta = table["metadata"]
+        meta.update(pagecount=0, recordcount=0, subname="")
+        if corrupt == "date":
+            meta["conditions"][0]["defaultValue"] = "2025-01-01"
+        if corrupt == "pages":
+            meta["pagecount"] = 1
+        if corrupt == "code":
+            meta["conditions"][1]["defaultValue"] = "001234"
+        if corrupt == "errors":
+            table["error"] = "invalid"
+    with pytest.raises(ValueError) as exc:
+        _read(upstream, venue + "_margin", SH if venue == "sse" else SZ, payload)
+    assert isinstance(exc.value, NoObservationError) is (corrupt is None)

@@ -62,6 +62,7 @@ _STATUS = {
 _ERRORS = {
     "MISSING_DEPENDENCY": "缺少依赖",
     "START_FAILED": "启动失败",
+    "NO_RECORD": "查无对应明细",
     "FETCH_FAILED": "获取失败",
     "INVALID_RESPONSE": "响应格式异常",
     "INVALID_VALUES": "字段校验失败",

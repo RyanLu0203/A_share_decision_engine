@@ -9,7 +9,12 @@ from zoneinfo import ZoneInfo
 from ashare_decision_engine.data.providers.public_quotes import DOCUMENTATION
 from ashare_decision_engine.data.quote_review import FIELDS
 
-_NAMES = {"baostock": "BaoStock", "eastmoney": "东方财富", "tencent": "腾讯证券", "sina": "新浪财经"}
+_NAMES = {
+    "baostock": "BaoStock",
+    "eastmoney": "东方财富",
+    "tencent": "腾讯证券",
+    "sina": "新浪财经",
+}
 _LABELS = dict(
     zip(
         FIELDS,
@@ -34,6 +39,7 @@ _STATES = {
 _ERROR = {
     "MISSING_DEPENDENCY": "缺少依赖",
     "START_FAILED": "启动失败",
+    "NO_RECORD": "查无对应明细",
     "FETCH_FAILED": "未取得有效行情",
     "INVALID_RESPONSE": "响应格式异常",
     "INVALID_VALUES": "字段校验失败",
