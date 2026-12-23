@@ -31,7 +31,7 @@ def render(
         [
             *(
                 (assets / ("validation_" + part + ".js")).read_text(encoding="utf-8")
-                for part in ("charts", "forward", "history", "evidence")
+                for part in ("charts", "forward", "history", "peers", "evidence")
             ),
             js,
         ]

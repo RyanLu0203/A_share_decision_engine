@@ -11,8 +11,8 @@ from ashare_decision_engine.backtest.validation_plan import HORIZONS, PROTOCOL, 
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration.diagnosis_market import load_panel
 from ashare_decision_engine.reporting import diagnosis_agent_audit as audit
+from ashare_decision_engine.reporting import validation_controls, validation_news
 from ashare_decision_engine.reporting import validation_journal as journal
-from ashare_decision_engine.reporting import validation_news
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -169,6 +169,7 @@ def latest_run(root: Path, seed: str) -> Row | None:
             dict(
                 sha=p.stem,
                 reason=row.get("reason"),
+                peerReview=row.get("peerReview"),
                 **{k: row[k] for k in ("observed", "day", "stage", "error", "status", "workspace")},
             )
         )
@@ -217,6 +218,7 @@ def build(layout: LakeLayout, seed: str, *, save: bool = False, verify: bool = F
     stats = validation_review.review(trial)
     closes = [r for r in items if r["kind"] == "CLOSE"]
     last = items[-1]
+    matched = validation_news.paired_history(audits)
     data = dict(
         version=VERSION,
         seed=seed,
@@ -236,7 +238,8 @@ def build(layout: LakeLayout, seed: str, *, save: bool = False, verify: bool = F
             k: report[k] for k in ("asOf", "coverage", "horizons", "firstSession", "lastSession")
         },
         examples=cases,
-        matched=validation_news.paired_history(audits),
+        matched=matched,
+        peerReview=validation_controls.track(layout, items, matched, now, verify=verify),
         latestRun=latest_run(layout.reports, seed),
         inputs=next(r["inputs"] for r in reversed(items) if r["kind"] == "SIGNAL"),
         marks=closes[-1]["inputs"] if closes else None,

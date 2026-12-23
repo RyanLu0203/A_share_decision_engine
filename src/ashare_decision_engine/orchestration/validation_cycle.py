@@ -11,6 +11,7 @@ from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration import (
     diagnosis_market,
     validation_inputs,
+    validation_peers,
     validation_quotes,
 )
 from ashare_decision_engine.reporting import (
@@ -200,8 +201,18 @@ def update(
         status = "PARTIAL" if changes else "BLOCKED"
         error = type(exc).__name__
         reason = _reason(stage, exc)
+    peers: Row | None = None
+    if not error and items and items[-1]["kind"] == "SIGNAL":
+        # This ancillary, pre-outcome screen runs only after the signal is immutable.
+        try:
+            peer_id = validation_peers.acquire(layout, base, items[-1], note)
+            peers = dict(status="CHECKED" if peer_id else "EXPIRED", receipt=peer_id)
+        except Exception as exc:
+            peers = dict(status="UNAVAILABLE", error=type(exc).__name__)
+        note(dict(stage="VALIDATION_PEER_REVIEW", **peers))
     row = dict(
         version=VERSION,
+        peerReview=peers,
         seed=seed,
         workspace=workspace,
         started=started.isoformat(),

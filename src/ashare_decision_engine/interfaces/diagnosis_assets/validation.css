@@ -498,6 +498,9 @@ main > *,
   max-height: 490px;
   scrollbar-color: #bccdda transparent;
 }
+.peer-panel > .scroll {
+  max-height: none;
+}
 table {
   width: 100%;
   border-collapse: separate;

@@ -312,6 +312,7 @@ function monthProgress(m) {
         ),
       pill(whole.length + " 个完整月", "tag"),
     ) +
+    peerMonth(m) +
     panel(
       "新闻参与情况",
       (marks.length

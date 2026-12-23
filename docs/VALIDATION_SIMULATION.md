@@ -24,6 +24,8 @@ flowchart TD
     L --> M[月内滚动比较与归因]
     M --> N[下一月首个已核实收盘后封存]
     I --> O[独立跟踪同日同行业事件配对]
+    G --> P[另存同行预选范围，不加入仓位]
+    P --> O
     O --> M
 ```
 
@@ -65,6 +67,15 @@ C 的基础仓位预算为 100%。R6 使用同一份名单和原有[仓位调整
 - 组合层只检验防守作用。事件最早标题在最近 3 个交易日范围，经来源与标题去重，属于公告索引或证券媒体署名，且同时标为负向、可能重大、新增披露，才暂停新增。到期时重查条件。正向消息不增加仓位，新闻正式权重为零。
 - 事件层复用[首份判断匹配规则](../src/ashare_decision_engine/features/event_comparison.py)。同日、同收盘截面日期、同行业、相同基准和风险状态，估值分与择时分之差各不超过 5 分。按距离配对，不重复用股。信号日后的首份核验锁定当日组合。自判断后首个完整交易日收盘起观察 3、5、10、20 个交易日。记录较高方向个股相对两股等权的差，先按日期汇总。保存每个期限首次可用的结果，窗口滚动后仍可复核。
 - 单例涨跌、配对差和账户净收益分开。单例另列同期中证 800 全收益，取完整覆盖同一起止日期和交易日数的首份已登记 R6 指数记录。股票变化取行情日涨跌幅连乘，与全收益指数的分红处理可能有差异。该项事后参照不进入模型、配对、交易或主要对照。手动选择股票有选择偏差。没有改变入场时，缺少新闻或未触发限制的增量留空。若此前已延迟过，后续月份单列前期影响，避免将其误读为当月新发现。
+
+### 如何获得有效的同行对照
+
+C 组一个行业最多一只股票。只研究组合内股票，无法取得同日同行业配对。「新闻样本」会单列同行。若要加入前瞻观察，可在联网页打开一组可比公司的两个链接，分别在个股页点击「情绪分析」。每次点击都优先使用有效缓存，新请求可能计费。筛选、打开链接和核验不会代为提交。建议先确定完整研究范围，避免根据第一份情绪结果决定是否保留另一家公司。
+
+1. 在模拟账户信号登记完成后，基于相同的月度和收盘资料进行独立筛查。排除组合内公司、行业不符、财务与公共风险检查未通过、价值分差超过 5 分、择时可能区间与允许区间不相交、观察条件不一致的公司。统一用趋势、市场、行业三项已经可观测的择时贡献，和价值分各取绝对差再相加，同分按证券代码排序。每个行业最多详查两家。排序不使用新闻、模型结果或未来收益。
+2. 从现有公开来源补齐个股量价、资金和公告证据。逐股核实基础状态、风险状态、价值分和择时分，双方都有标题才列为可比。资料不足、状态不同、分差超限和缺标题分别展示，未通过的名额不临时替换。同行仅供研究，无法改变 C 组、R6 或已登记的信号。同行核对失败独立记录，保留账户原始凭证。
+3. 跟踪窗口从同行凭证完成时间起，到下一交易日 09:15 前。预选子集要求双方首次结构化判断使用同一登记行情截面，并落在该窗口。两边都记录以后，仍需符合上海自然日相同、方向不同、既有配对通过和不重复用股等条件。已有更早或其他截面首份判断的公司不能通过重跑替换。正式配对由原有 V1.5 独立审计后确认。跨午夜的两条记录不能配对。
+4. 「每月复盘」按开盘日期同时列初筛量、核对量、可比组、独立上限、双边记录和实际匹配量。该子集只用于检查新闻覆盖和样本选择，不能另算成额外的配对。独立事件观察可能跨月，后续结果单列，封存的账户月报不追改。重放时还会从原始资料重算同行选择和量化分差。凭证位于 `validation-peers` 和 `validation-peer-index`。
 
 ### 交易、费用与风险
 
@@ -134,6 +145,7 @@ uv run --no-sync python scripts/validation_study.py \
 | 公开指数、交易日历、行情 | `data/providers/validation_index`、`orchestration/validation_index` 与 `validation_quotes` | `validation-index` 及 V2 行情凭证 |
 | 登记与重放 | `orchestration/validation_inputs`、`validation_cycle` 与 `reporting/validation_journal` | `validation-runs`、`validation-journal`、`validation-checkpoints` |
 | 规则与结算 | `backtest/validation_plan`、`validation_regime`、`validation_accounts` | 由登记及结算凭证重算，不读个人账户 |
+| 同行筛选与跟踪 | `features/validation_peers`、`orchestration/validation_peers` 和 `reporting/validation_controls` | `validation-peers`、`validation-peer-index`，单列可比、提交与有效配对 |
 | 新闻与反例 | `features/validation_events`、`reporting/validation_news` | `validation-events` 及原研究判断 |
 | 复盘、统计和图表 | `backtest/validation_metrics`、`validation_review`、`reporting/validation_report`、`interfaces/validation_live` 与 `validation_render` | `validation-reviews`、`validation-months` |
 | 历史复核 | `scripts/validation_study.py`、`scripts/validation_windows.py` 与 `reporting/validation_development` | `validation-development` |
