@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from ashare_decision_engine.data.providers.public_disclosures import (
 from ashare_decision_engine.features.document_checks import inspect
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.features.related_party_sales import related_sales
+from ashare_decision_engine.reporting.diagnosis_batch import projection
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
     publish,
@@ -23,6 +25,7 @@ from ashare_decision_engine.reporting.diagnosis_evidence import (
     verified,
 )
 from ashare_decision_engine.storage._decision_snapshot_io import require_sha256
+from ashare_decision_engine.storage.manifest import sha256_bytes
 
 LEGACY = "issuer-checks.v1"
 PRIOR = "issuer-checks.v2"
@@ -99,6 +102,13 @@ def _check_summary(record: Row, job: Row, current: bool) -> None:
         raise ValueError("wrong annual report index")
 
 
+def document_pages(body: bytes) -> tuple[str, ...]:
+    """Share only isolated parser output. Check the original bytes before every use."""
+    from ashare_decision_engine.storage.event_text import pdf_pages
+
+    return tuple(projection(("pdf-pages", sha256_bytes(body)), lambda: list(pdf_pages(body))))
+
+
 def _extract(
     record: Row,
     job: Row,
@@ -109,8 +119,6 @@ def _extract(
     legacy: bool = False,
     tables: bool = True,
 ) -> Row:
-    from ashare_decision_engine.storage.event_text import pdf_pages
-
     source.check_url(record["url"], job["day"])
     report = "period" in job
     summary = record.get("reportKind") == SUMMARY
@@ -131,7 +139,8 @@ def _extract(
         or (not report and record["url"] != job["url"])
     ):
         raise ValueError("document not linked to selected evidence")
-    pages = pdf_pages(body)
+    # Recheck every public document relationship and amount. Only text extraction is shared.
+    pages = document_pages(body)
     checks = inspect(
         pages,
         symbol=news["symbol"],
@@ -185,7 +194,10 @@ def collect(
         raise ValueError("premature document research")
     entries = []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        jobs = [pool.submit(_one, reports, k, v, news, quarter) for k, v in plan.items()]
+        jobs = [
+            pool.submit(copy_context().run, _one, reports, k, v, news, quarter)
+            for k, v in plan.items()
+        ]
         for future in as_completed(jobs):
             row = future.result()
             entries.append(row)
@@ -284,14 +296,27 @@ def attach(reports: Path, data: Row, digests: list[str]) -> None:
         return
     if data["sample"]:
         raise ValueError("cannot attach issuer disclosures to a sample")
-    documents: Row = {}
+    plan: dict[str, str] = {}
     for digest in digests:
         symbol = read_report(reports, GROUP, digest)["symbol"]
-        if symbol in documents or symbol not in center.get("research", {}):
+        if symbol in plan or symbol not in center.get("research", {}):
             raise ValueError("missing or repeated issuer evidence")
+        plan[symbol] = digest
+
+    def check(symbol: str) -> Row:
         news = center["research"][symbol]["news"]
         quarter = center.get("quarterly", {}).get("rows", {}).get(symbol)
-        documents[symbol] = load(
-            reports, digest, news, quarter, detail=center["details"].get(symbol)
-        )
+        return load(reports, plan[symbol], news, quarter, detail=center["details"].get(symbol))
+
+    # Preserve the existing two-parser budget, isolation, RSS checks and input order.
+    if len(plan) == 1:
+        documents = {s: check(s) for s in plan}
+    else:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="issuer") as pool:
+            tasks = {s: pool.submit(copy_context().run, check, s) for s in plan}
+            try:
+                documents = {s: task.result() for s, task in tasks.items()}
+            finally:
+                for task in tasks.values():
+                    task.cancel()
     center["documents"] = documents

@@ -17,9 +17,12 @@ from ashare_decision_engine.orchestration import (
 )
 from ashare_decision_engine.orchestration.diagnosis_detail import EXTRA, load_detail
 from ashare_decision_engine.orchestration.diagnosis_market import PANELS, Panel, load_panel
-from ashare_decision_engine.reporting.diagnosis_demo import assemble, render, view_payload
+from ashare_decision_engine.reporting.diagnosis_batch import projection
+from ashare_decision_engine.reporting.diagnosis_demo import assemble, escaped, page_parts, render
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
+    archive_chunks,
+    archive_digest,
     publish,
     read_report,
     save_receipt,
@@ -95,7 +98,11 @@ def compose(
     """Pin all clocks separately. Day describes observed prices, never historic availability."""
     if (sample and (panel or reviews or quarterly or funding)) or (not sample and not panel):
         raise ValueError("choose sample or a pinned real market panel")
-    base = assemble(layout, sample=sample, quality=quality, tape=tape, flow=flow, caps=caps)
+    # Pin the monthly projection once per exact warehouse and complete receipt set.
+    base = projection(
+        ("monthly-diagnosis", layout.root, layout.state_db, sample, quality, tape, flow, caps),
+        lambda: assemble(layout, sample=sample, quality=quality, tape=tape, flow=flow, caps=caps),
+    )
     details: dict[str, Row] = {}
     if sample:
         observed, details = examples(base)
@@ -130,8 +137,12 @@ def _add_funding(layout: LakeLayout, data: Row, sha: str) -> None:
 
 def _add_quarterly(layout: LakeLayout, data: Row, sha: str) -> None:
     c = data["center"]
-    evidence = diagnosis_filings.load(
-        layout.reports, sha, date.fromisoformat(c["market"]["day"]), c["rows"]
+    day = date.fromisoformat(c["market"]["day"])
+    # Same statement book, different close -> different market capitalisations.
+    caps = sha256_bytes(canonical_json_bytes([(k, v["cap"]) for k, v in c["rows"].items()]))
+    evidence = projection(
+        ("quarterly", layout.reports, sha, day, caps),
+        lambda: diagnosis_filings.load(layout.reports, sha, day, c["rows"]),
     )
     c["quarterly"] = evidence
     c["observed"] = max(c["observed"], evidence["observed"], key=datetime.fromisoformat)
@@ -284,52 +295,61 @@ def summary(data: Row) -> Row:
 
 def build_center(layout: LakeLayout, data: Row) -> tuple[Path, Path]:
     root, folder = _group(layout, GROUP)
-    raw = render(data)
-    html = publish(root, folder, raw, "html")
-    payload = save_receipt(root, folder, data)
+    html = publish(root, folder, render(data), "html")
+    payload = publish(root, folder, b"".join(archive_chunks(data)), "json")
     receipt = save_receipt(
         root, folder, {**summary(data), "archive": payload.stem, "html": html.stem}
     )
     return html, receipt
 
 
+# Earlier templates are replayable only with their exact historical payload and authority.
+_EARLIER = frozenset(
+    {
+        "0d3260df913ba3072c048b7c5eacecee9866547ebb6d2a7931276b012e220c22",
+        "687c215045dc4b983f036dc9067cf7e064f796f4b94894dca7c2cc8817c161c1",
+        "cb7889a702fa6d86c7e5dc1444330e16e0a78466301e8c19e92701c6f7273356",
+        "610448fcc459e0972c9f31e8869893f3c061e65694fe725522fba18aaabcab66",
+    }
+)
+_NO_OPINIONS = "ca33949857a2060e426d17bd509fb92e2af80e629d17ee7b7a5c3d9892a99568"
+_NO_CHARTS = "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"
+
+
+def _template(prior: bytes, payload: bytes) -> bytes | None:
+    """Check the unique embedded payload once, irrespective of the number of old templates."""
+    pos = prior.find(payload)
+    if pos < 0 or prior.find(payload, pos + len(payload)) >= 0:
+        return None
+    return prior[:pos] + b"{{DATA}}" + prior[pos + len(payload) :]
+
+
 def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
-    if sha256_bytes(render(data)) == expected:
-        return True
-    # Earlier views must contain the exact recomputed payload inside a known template.
+    require_sha256(expected, field_name="html")
     prior = verified(layout.reports / GROUP / f"{expected}.html", expected)
-
-    def matches(payload: Row, fingerprint: str) -> bool:
-        safe = (
-            canonical_json_bytes(payload)
-            .replace(b"<", b"\\u003c")
-            .replace(b">", b"\\u003e")
-            .replace(b"&", b"\\u0026")
-        )
-        return (
-            prior.count(safe) == 1 and sha256_bytes(prior.replace(safe, b"{{DATA}}")) == fingerprint
-        )
-
-    # Before supplementary issuer checks, V1.5 displayed the same signed payload with
-    # one earlier script and stylesheet. An unrecognised template is never accepted.
-    view = view_payload(data)
-    # Last standalone V1.5 template with one-click research and frozen technical levels.
-    if matches(view, "0d3260df913ba3072c048b7c5eacecee9866547ebb6d2a7931276b012e220c22"):
-        return True
-    # Signed V1.5 pages before one-click analysis, and before the fixed-level chart.
-    if matches(view, "687c215045dc4b983f036dc9067cf7e064f796f4b94894dca7c2cc8817c161c1") or matches(
-        view, "cb7889a702fa6d86c7e5dc1444330e16e0a78466301e8c19e92701c6f7273356"
+    current, view = page_parts(data)
+    payload = escaped(view)
+    # Common case: no extra copy or search over the full archived payload.
+    header, footer = current.split(b"{{DATA}}")
+    if (
+        len(prior) == len(header) + len(payload) + len(footer)
+        and prior.startswith(header)
+        and prior.endswith(footer)
+        and prior.startswith(payload, len(header))
     ):
         return True
-    if matches(view, "610448fcc459e0972c9f31e8869893f3c061e65694fe725522fba18aaabcab66"):
+    shell = _template(prior, payload)
+    stamp = sha256_bytes(shell) if shell else ""
+    if stamp in _EARLIER:
         return True
     if "opinions" in data["center"] or "funding" in data["center"]:
         return False
-    if matches(view, "ca33949857a2060e426d17bd509fb92e2af80e629d17ee7b7a5c3d9892a99568"):
+    if stamp == _NO_OPINIONS:
         return True
-    return not data["center"].get("research") and matches(
-        data, "af35a5bcfe54f5d08827c09554f89e7859371dbda5f61e897194cbdd32a8b975"
-    )
+    if data["center"].get("research"):
+        return False
+    legacy = _template(prior, escaped(data))
+    return legacy is not None and sha256_bytes(legacy) == _NO_CHARTS
 
 
 def restore(layout: LakeLayout, receipt: str, *, replay: bool = False) -> Row:
@@ -337,15 +357,14 @@ def restore(layout: LakeLayout, receipt: str, *, replay: bool = False) -> Row:
     if meta["version"] != VERSION or meta["policy"] != RULES:
         raise ValueError("different diagnosis policy")
     if replay:
-        for field, ext in (("html", "html"), ("archive", "json")):
-            digest = meta[field]
-            require_sha256(digest, field_name=field)
-            verified(layout.reports / GROUP / f"{digest}.{ext}", digest)
+        digest = meta["archive"]
+        require_sha256(digest, field_name="archive")
+        verified(layout.reports / GROUP / f"{digest}.json", digest)
         data = compose(layout, **meta["inputs"])
     else:
         data = read_report(layout.reports, GROUP, meta["archive"])
     if (
-        sha256_bytes(canonical_json_bytes(data)) != meta["archive"]
+        archive_digest(data) != meta["archive"]
         or meta != {**summary(data), "archive": meta["archive"], "html": meta["html"]}
         or any(data["center"].get(k) is not False for k in PERMISSIONS)
         or (replay and not _matches_view(layout, data, meta["html"]))

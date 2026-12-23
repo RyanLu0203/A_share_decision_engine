@@ -124,7 +124,7 @@ def test_sequential_supplements_no_lookahead_and_verified_replay(layout, monkeyp
     seed = dict(center=dict(market=dict(day=DAYS[0])))
     latest = dict(center=dict(through=DAYS[-1], market=dict(day=DAYS[-1], days=DAYS)))
     history = []
-    monkeypatch.setattr(closing.market, "load_panel", lambda _, k: panels[k])
+    monkeypatch.setattr(closing.market, "panel_window", lambda _, k: panels[k])
     monkeypatch.setattr(closing.market, "last_cutoff", lambda _: date.fromisoformat(DAYS[-1]))
     monkeypatch.setattr(closing.diary, "history", lambda *a: history)
     monkeypatch.setattr(closing, "restore", lambda _, k: seed if k == base else latest)

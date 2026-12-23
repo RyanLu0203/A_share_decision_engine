@@ -19,6 +19,7 @@ from ashare_decision_engine.orchestration.diagnosis_context import collect_conte
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
 from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
 from ashare_decision_engine.reporting import diagnosis_diary as diary
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_center import build_center, compose, inputs, restore
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -182,6 +183,7 @@ def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
     return fresh
 
 
+@within_run
 def cycle(
     layout: LakeLayout,
     seed: str,

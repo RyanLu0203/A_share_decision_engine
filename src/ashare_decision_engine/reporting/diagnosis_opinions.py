@@ -253,6 +253,12 @@ def save(
 
 
 def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
+    item: Row = replay_evidence(layout, digest, base=base)["item"]
+    return item
+
+
+def replay_evidence(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
+    """Keep the precise public inputs used for the judgment, without a second chart rebuild."""
     from ashare_decision_engine.orchestration.diagnosis_detail import load_detail
     from ashare_decision_engine.reporting.diagnosis_center import restore
     from ashare_decision_engine.reporting.diagnosis_research import research
@@ -268,12 +274,12 @@ def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
         )
     context = research(layout, data, symbol, obj["context"], detail) if obj["context"] else None
     agent = None
+    facts = None
     if obj["eventReceipt"]:
         if context is None:
             raise ValueError("events require their original headlines")
-        agent = diagnosis_agent.replay(
-            layout, context["news"], event_research.background(data, symbol), obj["eventReceipt"]
-        )
+        facts = event_research.background(data, symbol)
+        agent = diagnosis_agent.replay(layout, context["news"], facts, obj["eventReceipt"])
     documents = None
     if obj["documents"]:
         if context is None:
@@ -300,7 +306,11 @@ def replay(layout: LakeLayout, digest: str, *, base: Row | None = None) -> Row:
     )
     if sha256_bytes(canonical_json_bytes(actual)) != digest:
         raise ValueError("opinion replay mismatch")
-    return {**actual, "sha": digest}
+    return dict(
+        item={**actual, "sha": digest},
+        facts=facts,
+        news=context["news"] if agent and context else None,
+    )
 
 
 def history(layout: LakeLayout, symbol: str | None = None) -> list[Row]:

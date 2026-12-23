@@ -21,6 +21,7 @@ from ashare_decision_engine.reporting import (
 from ashare_decision_engine.reporting import (
     validation_journal as journal,
 )
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import (
     canonical_json_bytes,
@@ -133,6 +134,7 @@ def verify(layout: LakeLayout, seed: str, items: list[Row]) -> accounts.Trial:
             base = diagnosis_workbench.compose(layout, seed, refs["workspace"], verify=True)
             actual = validation_inputs.derive(layout, base, refs, prior, at)
             prior = actual
+            del base
         else:
             panel = diagnosis_market.load_panel(layout.reports, refs["panel"])
             actual = _settled(layout, trial, panel, refs, at)
@@ -142,6 +144,7 @@ def verify(layout: LakeLayout, seed: str, items: list[Row]) -> accounts.Trial:
     return trial
 
 
+@within_run
 def update(
     layout: LakeLayout, seed: str, workspace: str, *, network: bool, emit: Callable[[Row], None]
 ) -> Row:

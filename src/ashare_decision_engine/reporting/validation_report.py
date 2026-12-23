@@ -13,6 +13,7 @@ from ashare_decision_engine.orchestration.diagnosis_market import load_panel
 from ashare_decision_engine.reporting import diagnosis_agent_audit as audit
 from ashare_decision_engine.reporting import validation_controls, validation_news
 from ashare_decision_engine.reporting import validation_journal as journal
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -176,6 +177,7 @@ def latest_run(root: Path, seed: str) -> Row | None:
     return max(records, key=lambda x: x["observed"], default=None)
 
 
+@within_run
 def build(layout: LakeLayout, seed: str, *, save: bool = False, verify: bool = False) -> Row:
     items = journal.load(layout.reports, seed)
     if not items:

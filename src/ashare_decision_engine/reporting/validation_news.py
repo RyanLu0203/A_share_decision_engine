@@ -7,32 +7,21 @@ from datetime import datetime
 from typing import Any
 
 from ashare_decision_engine.backtest.validation_plan import HORIZONS, ZONE
-from ashare_decision_engine.features import event_comparison, event_research, validation_events
+from ashare_decision_engine.features import event_comparison, validation_events
 from ashare_decision_engine.orchestration import diagnosis_agent as agent
 from ashare_decision_engine.orchestration import diagnosis_sentiment as headlines
-from ashare_decision_engine.orchestration.diagnosis_detail import load_detail
 from ashare_decision_engine.orchestration.diagnosis_market import Panel
 from ashare_decision_engine.reporting import diagnosis_agent_audit as audit
 from ashare_decision_engine.reporting import diagnosis_opinions as opinions
-from ashare_decision_engine.reporting.diagnosis_center import restore
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report
-from ashare_decision_engine.reporting.diagnosis_research import research
 from ashare_decision_engine.storage.layout import LakeLayout
 
 
 def _verified(layout: LakeLayout, sha: str) -> tuple[Row, Row, Row]:
-    raw = read_report(layout.reports, opinions.GROUP, sha)
-    data = restore(layout, raw["bundle"], replay=True)
-    item = opinions.replay(layout, sha, base=data)
-    sym = item["symbol"]
-    center = data["center"]
-    detail = center["details"].get(sym)
-    if item["detail"] != (detail or {}).get("sha"):
-        detail = load_detail(
-            layout, item["detail"], days=center["market"]["days"][-20:], symbol=sym
-        )
-    news = research(layout, data, sym, item["context"], detail)["news"]
-    model = agent.replay(layout, news, event_research.background(data, sym), item["eventReceipt"])
+    evidence = audit.verified_event(layout, sha)
+    item, news = evidence["item"], evidence["news"]
+    # Confirm again against the actual archived response. No live request, even on a miss.
+    model = agent.replay(layout, news, evidence["facts"], item["eventReceipt"])
     return item, model, news
 
 

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import lru_cache, partial
 
 from ashare_decision_engine.features.event_comparison import compare
 from ashare_decision_engine.orchestration.diagnosis_market import load_panel
 from ashare_decision_engine.reporting import diagnosis_opinions as opinions
+from ashare_decision_engine.reporting.diagnosis_batch import projection
 from ashare_decision_engine.reporting.diagnosis_center import restore
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
@@ -15,6 +18,18 @@ from ashare_decision_engine.storage.layout import LakeLayout
 from ashare_decision_engine.storage.manifest import sha256_bytes
 
 GROUP = "diagnosis-event-comparisons"
+
+
+def verified_event(layout: LakeLayout, digest: str, load: Callable[[], Row] | None = None) -> Row:
+    """Only the verified public inputs of an archived event may be shared within this run."""
+
+    def verify() -> Row:
+        evidence = opinions.replay_evidence(layout, digest, base=load() if load else None)
+        if evidence["news"] is None or evidence["facts"] is None:
+            raise ValueError("a verified event receipt is required")
+        return evidence
+
+    return projection(("event-inputs", layout.root, layout.state_db, digest), verify)
 
 
 def _calculate(layout: LakeLayout, sha: str, at: datetime, refs: list[str]) -> Row:
@@ -37,9 +52,13 @@ def _calculate(layout: LakeLayout, sha: str, at: datetime, refs: list[str]) -> R
             # A title-only or model-free outcome never becomes a neutral control.
             samples.append({**record, "sha": digest})
     for bundle, targets in batches.items():
-        data = restore(layout, bundle, replay=True)
-        for digest in targets:
-            samples.append(opinions.replay(layout, digest, base=data))
+        # Rebuild a large historical screen at most once, and only on an evidence miss.
+        load = lru_cache(maxsize=1)(partial(restore, layout, bundle, replay=True))
+        try:
+            for digest in targets:
+                samples.append(verified_event(layout, digest, load)["item"])
+        finally:
+            load.cache_clear()
     result = compare(samples, panel.days, panel.prices, panel.observed)
     return dict(
         **result,

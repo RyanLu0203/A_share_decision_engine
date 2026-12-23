@@ -10,7 +10,10 @@ from ashare_decision_engine.features.diagnosis_prices import adjusted
 from ashare_decision_engine.features.diagnosis_zones import evaluate_prices
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration.diagnosis_context import GROUP, load_context
+from ashare_decision_engine.reporting.diagnosis_batch import projection
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report
+from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
+from ashare_decision_engine.storage.manifest import sha256_bytes
 
 if TYPE_CHECKING:
     from ashare_decision_engine.storage.layout import LakeLayout
@@ -22,11 +25,18 @@ def research(layout: LakeLayout, data: Row, symbol: str, digest: str, detail: Ro
     row = center["rows"][symbol]
     stock = next(s for s in data["stocks"] if s["id"] == symbol)
     news = headlines(receipt, row.get("currentName") or stock["name"] or "", detail)
-    charts = candles(receipt, center["market"], row)
-    facts: Row = {}
-    if "extra" in receipt:
-        prices = adjusted(receipt, charts["day"], center["market"], row, detail)
-        facts.update(prices=prices, zones=evaluate_prices(prices, center["market"]))
+    market = center["market"]
+
+    def instruments() -> Row:
+        charts = candles(receipt, market, row)
+        facts: Row = dict(candles=charts)
+        if "extra" in receipt:
+            prices = adjusted(receipt, charts["day"], market, row, detail)
+            facts.update(prices=prices, zones=evaluate_prices(prices, market))
+        return facts
+
+    context = sha256_bytes(canonical_json_bytes((market, row, detail)))
+    facts = projection(("technical", digest, context), instruments)
     return dict(
         symbol=symbol,
         day=receipt["day"],
@@ -35,7 +45,6 @@ def research(layout: LakeLayout, data: Row, symbol: str, digest: str, detail: Ro
         attempts=receipt["attempts"],
         previews=receipt["previews"],
         news=news,
-        candles=charts,
         **facts,
         **PERMISSIONS,
     )
