@@ -8,7 +8,7 @@
 
 | 从这里开始 | 入口 |
 |---|---|
-| 比较择时与新闻 | [V2.1 模拟验证与月度复盘](docs/VALIDATION_SIMULATION.md) · C 组与 R6 双基准、独立前瞻账本、DeepSeek 事件配对与逐月收益回撤归因 |
+| 比较择时与新闻 | [V2.1 模拟验证与月度复盘](docs/VALIDATION_SIMULATION.md) · C 组与 R6 双基准、独立前瞻账本、DeepSeek 事件配对与逐月收益回撤归因 · [双版本核验](docs/VALIDATION_REPLAY.md) |
 | 诊股与模拟持仓 | [V2 工作台](docs/DIAGNOSIS_V2.md) · 前台连续更新、前复权日 K、支撑压力检验、EV/EBITDA、事件反证、104 组历史账户对照与本地模拟复盘 |
 | 查一只股票 | [V1.5 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、季度财报、独立五问、公告核验与可选 DeepSeek 事件研究 |
 | 看月末组合 | [V1 离线诊股 Demo](docs/DIAGNOSIS_DEMO.md) · 从行业、个股到模拟建仓、持仓体检与策略复盘 |
