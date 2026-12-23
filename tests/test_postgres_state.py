@@ -423,3 +423,26 @@ def test_init_cli_defaults_to_postgres(pg, tmp_path, monkeypatch):
                                       '--config', str(ROOT / 'configs/default.yaml')])
     assert result.exit_code == 0
     assert json.loads(result.output)['state']['backend'] == 'postgresql'
+
+
+@pytest.mark.parametrize("invalid", [b"\x80bad", b"[" * 2000, b"", b'{"a":1,"a":1}'])
+def test_locator_invalid_json_is_sanitized_and_never_opens_database(
+    tmp_path: Path, invalid: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "private"
+    path.write_bytes(invalid)
+    path.chmod(0o600)
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: pytest.fail("opened legacy database"))
+    with pytest.raises(ValueError, match=r"^malformed PostgreSQL state locator$") as exc:
+        connect_state_database(path)
+    assert type(exc.value) is ValueError
+    assert path.read_bytes() == invalid
+
+
+def test_locator_rejects_ambiguous_but_otherwise_valid_parameters(tmp_path: Path) -> None:
+    path = tmp_path / "private"
+    write_locator(path, root=ROOT, schema="state")
+    original = path.read_text(encoding="utf-8")
+    path.write_text('{"schema": "state_legacy", ' + original[1:], encoding="utf-8")
+    with pytest.raises(ValueError, match="malformed"):
+        read_locator(path)

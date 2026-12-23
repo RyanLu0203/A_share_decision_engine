@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from queue import SimpleQueue
 
@@ -16,8 +16,7 @@ def _events(streams: dict[str, Iterator[Row]]) -> Iterator[tuple[str, Row]]:
                 yield key, event
         return
 
-    # Provider races already enforce their own deadlines. Keep the outer race to one
-    # security, and run callbacks on the caller so a CLI stream stays valid JSONL.
+    # Each source family enforces its own deadline. No worker writes to a CLI stream.
     out: SimpleQueue[tuple[str, Row | None]] = SimpleQueue()
 
     def collect(key: str, stream: Iterator[Row]) -> None:
@@ -45,13 +44,38 @@ def enrich_stock(
     detail: Iterator[Row] | None,
     context: Iterator[Row] | None,
 ) -> Iterator[Row]:
-    """Stream first arrivals, then pin only the terminal, reconciled receipts in a stable order."""
+    """Single-security streaming interface used for explicit individual research."""
+    results: dict[str, Row] = {}
+    yield from _read(symbol, results, detail=detail, context=context)
+    yield from apply_stock(symbol, center, inputs, results)
+
+
+def collect_stock(
+    symbol: str,
+    emit: Callable[[Row], None],
+    *,
+    detail: Iterator[Row] | None,
+    context: Iterator[Row] | None,
+) -> dict[str, Row]:
+    """Read one symbol into private storage. The caller is the sole writer of portfolio inputs."""
+    results: dict[str, Row] = {}
+    for preview in _read(symbol, results, detail=detail, context=context):
+        emit(preview)
+    return results
+
+
+def _read(
+    symbol: str,
+    results: dict[str, Row],
+    *,
+    detail: Iterator[Row] | None,
+    context: Iterator[Row] | None,
+) -> Iterator[Row]:
     streams = {}
     if detail is not None:
         streams["detail"] = detail
     if context is not None:
         streams["context"] = context
-    results: dict[str, Row] = {}
     for key, item in _events(streams):
         if key in results or item.get("symbol", symbol) != symbol:
             raise ValueError("mixed or repeated stock evidence")
@@ -62,10 +86,14 @@ def enrich_stock(
 
     if results.keys() != streams.keys():
         raise ValueError("incomplete stock evidence stream")
+    if "detail" in results and results["detail"]["detail"].get("symbol", symbol) != symbol:
+        raise ValueError("stock review mismatch")
+
+
+def apply_stock(symbol: str, center: Row, inputs: Row, results: dict[str, Row]) -> Iterator[Row]:
+    """Pin verified detail before context, irrespective of source arrival order."""
     if "detail" in results:
         reviewed = results["detail"]["detail"]
-        if reviewed.get("symbol", symbol) != symbol:
-            raise ValueError("stock review mismatch")
         inputs["reviews"].append(reviewed["sha"])
         # A detail can add issuer notices. Rebind the original public titles during
         # composition and discard dependent analysis rather than relabel it.

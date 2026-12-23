@@ -11,8 +11,6 @@ from ashare_decision_engine.reporting.diagnosis_evidence import Row, verified
 
 
 def proofs(reports: Path, context: Row | None, documents: Row | None) -> dict[int, Row]:
-    from ashare_decision_engine.storage.event_text import pdf_pages
-
     if not context or not documents:
         return {}
     news = context["news"]
@@ -36,7 +34,7 @@ def proofs(reports: Path, context: Row | None, documents: Row | None) -> dict[in
             raise ValueError("unverified company notice link")
         sha = item["sha"]
         body = verified(reports / diagnosis_documents.PDF / (sha + ".pdf"), sha)
-        pages = pdf_pages(body)
+        pages = diagnosis_documents.document_pages(body)
         records[idx] = dict(
             reference=idx,
             sha=sha,

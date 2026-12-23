@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ashare_decision_engine.data.providers import paper_prices
-from ashare_decision_engine.orchestration import paper_quotes
+from ashare_decision_engine.orchestration import paper_quotes, stock_requests
 from ashare_decision_engine.orchestration.diagnosis_market import Panel
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report
 
@@ -57,10 +57,16 @@ def capture(
                 continue
             result[code] = key
             break
-        if code not in result:
-            result[code] = paper_quotes.capture(root, panel, code, emit)
-        emit(dict(stage="VALIDATION_QUOTES", symbol=code, receipt=result[code], day=panel.day))
-    return result
+    missing = [c for c in codes if c not in result]
+    result.update(
+        stock_requests.collect(
+            missing, lambda code, send: paper_quotes.capture(root, panel, code, send), emit
+        )
+    )
+    ordered = {c: result[c] for c in codes}
+    for code, key in ordered.items():
+        emit(dict(stage="VALIDATION_QUOTES", symbol=code, receipt=key, day=panel.day))
+    return ordered
 
 
 def read(

@@ -199,7 +199,17 @@ def recover_history(
 
 def load_context(layout: LakeLayout, data: Row, symbol: str, digest: str) -> Row:
     scope = _bind(data, symbol)
+    return _checked_context(layout, scope, read_report(layout.reports, GROUP, digest), digest)
+
+
+def load_attached_context(layout: LakeLayout, data: Row, digest: str) -> Row:
+    """Resolve the symbol and its observations from the same integrity-checked bytes."""
     record = read_report(layout.reports, GROUP, digest)
+    scope = _bind(data, record["symbol"])
+    return _checked_context(layout, scope, record, digest)
+
+
+def _checked_context(layout: LakeLayout, scope: Row, record: Row, digest: str) -> Row:
     if record["version"] == RECOVERY:
         receipt = _restore_history(layout, scope, record)
         if receipt is None:

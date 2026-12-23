@@ -130,12 +130,14 @@ def test_init_local_initializes_versioned_state_and_doctor_is_ready(tmp_path: Pa
     assert doctor_payload["state"]["ownership_valid"] is True
 
 
-def test_doctor_reports_corrupt_state_without_mutating_or_crashing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", [0o600, 0o644])
+def test_doctor_reports_corrupt_state_without_mutating_or_crashing(tmp_path: Path, mode: int) -> None:
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "src").mkdir()
     state_db = tmp_path / "data/state/decision_engine.sqlite3"
     state_db.parent.mkdir(parents=True)
     state_db.write_bytes(b"not a sqlite database")
+    state_db.chmod(mode)
     original = state_db.read_bytes()
 
     result = runner.invoke(

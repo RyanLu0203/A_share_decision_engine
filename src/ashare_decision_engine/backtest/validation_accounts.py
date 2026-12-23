@@ -91,6 +91,8 @@ class Ledger:
             qty = self.book.shares[c]
             if r["state"] == "VETO":
                 self.intent.stopped.add(c)
+                # A veto overrides a pending technical entry immediately, including its display.
+                self.intent.waiting.discard(c)
                 if qty:
                     desired[c] = 0
                     why[c] = "COMMON_VETO"
@@ -195,6 +197,11 @@ class Ledger:
         self.pause = Counter({k: n - 1 for k, n in self.pause.items() if n > 1})
 
 
+def _marks(rows: Row) -> Row:
+    """Own only tomorrow's sizing inputs. Never write through to a signed market tape."""
+    return {c: dict(close=r["close"], meanAmount=r.get("meanAmount")) for c, r in rows.items()}
+
+
 @dataclass
 class Trial:
     books: dict[tuple[str, int], Ledger] = field(
@@ -222,7 +229,7 @@ class Trial:
             for c, s in payload["stocks"].items():
                 if c in self.latest and self.latest[c]["close"] != s["close"]:
                     raise ValueError("inconsistent signal mark")
-            self.latest.update(payload["stocks"])
+            self.latest.update(_marks(payload["stocks"]))
             self.day = payload["day"]
             self.pending = payload
             return
@@ -238,7 +245,7 @@ class Trial:
                 self.seen.update(item.get("keys", []))
             for book in self.books.values():
                 book.mark(self.day, day, self.latest, tape, signal, news)
-            self.latest = tape
+            self.latest = _marks(tape)
             self.history.append(dict(day=day, signal=signal, news=news))
             self.day = day
             self.pending = None

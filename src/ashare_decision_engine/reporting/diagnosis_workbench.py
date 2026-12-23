@@ -39,6 +39,7 @@ from ashare_decision_engine.reporting import (
 from ashare_decision_engine.reporting import (
     diagnosis_trials as trials,
 )
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_demo import render
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
@@ -83,7 +84,7 @@ def _reports(layout: LakeLayout, record: Row, data: Row, *, verify: bool) -> Row
     status = None
     if key := record["continuity"]:
         status = (
-            continuity.replay(layout, key, record["seed"])
+            continuity._replay(layout, key, record["seed"], (record["current"], center))
             if verify
             else {**read_report(root, continuity.GROUP, key), "sha": key}
         )
@@ -153,6 +154,7 @@ def _reports(layout: LakeLayout, record: Row, data: Row, *, verify: bool) -> Row
     return {**data, "diary": history, "workbench": layer}
 
 
+@within_run
 def compose(layout: LakeLayout, seed: str, digest: str, *, verify: bool = False) -> Row:
     record = ws.load(layout.reports, seed, digest)
     base = diagnosis_center.restore(layout, record["current"], replay=verify)

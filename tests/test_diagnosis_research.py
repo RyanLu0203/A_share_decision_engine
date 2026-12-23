@@ -252,9 +252,23 @@ def test_context_race_preview_failure_receipt_and_replay(layout, monkeypatch):
     record = intake.load_context(layout, data, SYM, digest)
     assert not record["actionable"] and len(record["attempts"]) == 6
     assert "sina_news" not in record["observations"]
+    from ashare_decision_engine.reporting import diagnosis_evidence
+
+    inspected = []
+    verified = diagnosis_evidence.verified
+
+    def track(path, key):
+        if path.parent.name == intake.GROUP:
+            inspected.append(key)
+        return verified(path, key)
+
+    monkeypatch.setattr(diagnosis_evidence, "verified", track)
     assert references(attach(layout, data, [digest], [])["center"]) == dict(
         contexts=[digest], sentiments=[]
     )
+    assert inspected == [digest]
+    assert intake.load_attached_context(layout, data, digest) == record
+    assert inspected == [digest, digest]
     with pytest.raises(ValueError):
         attach(layout, data, [digest, digest], [])
     with pytest.raises(ValueError):
@@ -263,7 +277,13 @@ def test_context_race_preview_failure_receipt_and_replay(layout, monkeypatch):
     with pytest.raises(ValueError):
         intake.load_context(layout, data, SYM, digest)
     with pytest.raises(ValueError):
+        attach(layout, data, [digest], [])
+    with pytest.raises(ValueError):
         list(intake.collect_context(layout, data, "300099.SZ"))
+    path = layout.reports / intake.GROUP / f"{digest}.json"
+    path.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="checksum"):
+        attach(layout, data, [digest], [])
 
 
 def test_jointly_missing_open_session_cannot_anchor_a_pivot_or_rebuild_the_month():

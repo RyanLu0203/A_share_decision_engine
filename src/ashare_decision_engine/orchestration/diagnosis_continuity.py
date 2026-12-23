@@ -35,7 +35,7 @@ def _describe(layout: LakeLayout, items: list[Row]) -> None:
         if not entry["bundle"]:
             continue
         receipt = read_report(layout.reports, "diagnosis-center", entry["bundle"])
-        panel = market.load_panel(layout.reports, receipt["inputs"]["panel"])
+        panel = market.panel_window(layout.reports, receipt["inputs"]["panel"])
         if panel.day != day or receipt["day"] != day:
             raise ValueError("invalid day binding")
         late = market._clock(panel.observed).astimezone(market.SHANGHAI).date().isoformat() > day
@@ -115,6 +115,10 @@ def reconcile(
 
 
 def replay(layout: LakeLayout, sha: str, seed: str) -> Row:
+    return _replay(layout, sha, seed, None)
+
+
+def _replay(layout: LakeLayout, sha: str, seed: str, current: tuple[str, Row] | None) -> Row:
     """Verify each link, date and late retrieval. No network access or mutable current pointer."""
     record = read_report(layout.reports, GROUP, sha)
     finished = market._clock(record["finished"])
@@ -136,16 +140,23 @@ def replay(layout: LakeLayout, sha: str, seed: str) -> Row:
         or job["through"] != record["until"]
     ):
         raise ValueError("wrong refresh reference")
-    seed_data = restore(layout, seed)
-    center = restore(layout, record["current"])["center"]
-    first = seed_data["center"]["market"]["day"]
+    first = restore(layout, seed)["center"]["market"]["day"]
+    if current is None:
+        center = restore(layout, record["current"])["center"]
+    else:
+        # In workbench verification this exact archive has just passed full replay.
+        key, center = current
+        if key != record["current"]:
+            raise ValueError("different daily coverage")
     days = center["market"]["days"]
+    through = center["through"]
+    del center
     expected = coverage(days, history, first, seed)
     _describe(layout, expected)
     if (
         record["first"] != first
         or record["day"] != days[-1]
-        or record["through"] != center["through"]
+        or record["through"] != through
         or record["beforeWindow"] != (first < days[0])
         or expected != record["sessions"]
         or record["missing"] != [r["day"] for r in expected if not r["bundle"]]

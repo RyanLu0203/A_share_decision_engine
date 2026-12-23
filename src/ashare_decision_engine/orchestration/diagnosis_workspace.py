@@ -28,6 +28,7 @@ from ashare_decision_engine.reporting import diagnosis_agent_audit as events
 from ashare_decision_engine.reporting import diagnosis_band_evidence as bands
 from ashare_decision_engine.reporting import diagnosis_center
 from ashare_decision_engine.reporting import diagnosis_diary as diary
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import require_sha256
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -121,6 +122,7 @@ def latest(
     return max(candidates)[2] if candidates else None
 
 
+@within_run
 def acquire(
     layout: LakeLayout,
     seed: str,

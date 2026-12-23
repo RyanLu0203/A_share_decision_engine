@@ -8,10 +8,14 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ashare_decision_engine.reporting.diagnosis_evidence import Row, publish, save_receipt
+from ashare_decision_engine.reporting.diagnosis_evidence import (
+    Row,
+    archive_chunks,
+    publish,
+    save_receipt,
+)
 from ashare_decision_engine.reporting.diagnosis_snapshot import POLICY
 from ashare_decision_engine.storage._decision_snapshot_io import (
-    canonical_json_bytes,
     resolve_existing_root,
 )
 from ashare_decision_engine.storage.manifest import sha256_bytes
@@ -48,7 +52,8 @@ def view_payload(data: Row) -> Row:
     return data
 
 
-def render(data: Row, *, session: str | None = None) -> bytes:
+def page_parts(data: Row, *, session: str | None = None) -> tuple[bytes, Row]:
+    """Keep the small trusted template separate from the multi-MB public payload."""
     root = files("ashare_decision_engine.interfaces") / "diagnosis_assets"
     template, css, *modules = ((root / name).read_text(encoding="utf-8") for name in ASSETS)
     if session is not None:
@@ -87,15 +92,24 @@ def render(data: Row, *, session: str | None = None) -> bytes:
         modules[-1:-1] = [(root / name).read_text(encoding="utf-8") for name in extras]
     script = "\n".join(modules)
     checksum = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
-    safe = canonical_json_bytes(data).decode().replace("<", "\\u003c").replace(">", "\\u003e")
-    safe = safe.replace("&", "\\u0026")
-    return (
-        template.replace("{{HASH}}", checksum)
-        .replace("{{STYLE}}", css)
-        .replace("{{APP}}", script)
-        .replace("{{DATA}}", safe)
-        .encode("utf-8")
+    page = (
+        template.replace("{{HASH}}", checksum).replace("{{STYLE}}", css).replace("{{APP}}", script)
     )
+    if page.count("{{DATA}}") != 1:
+        raise ValueError("unexpected research page template")
+    return page.encode("utf-8"), data
+
+
+def escaped(data: Row) -> bytes:
+    return b"".join(
+        raw.replace(b"<", b"\\u003c").replace(b">", b"\\u003e").replace(b"&", b"\\u0026")
+        for raw in archive_chunks(data)
+    )
+
+
+def render(data: Row, *, session: str | None = None) -> bytes:
+    page, payload = page_parts(data, session=session)
+    return page.replace(b"{{DATA}}", escaped(payload))
 
 
 def assemble(

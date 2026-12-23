@@ -294,3 +294,120 @@ def test_validation_view_is_opt_in_local_and_read_only(local, monkeypatch):
     ) as client:
         assert "X-Research-Validation" not in client.head("/").headers
         assert client.get("/validation").status_code == 404
+
+
+def test_next_signal_and_later_settlements_cannot_mutate_the_original_tape(local):
+    """A reused list must still match all on-disk checkpoints when another close arrives."""
+    from ashare_decision_engine.backtest import validation_review
+
+    items = start(local)
+    sealed = []
+    for n in range(6):
+        Clock.current = day(n + 1) + "T19:01:00+08:00"
+        before = deepcopy(items)
+        validation_accounts.replay(items)
+        assert items == before == j.load(local.reports, SEED)
+        observations = settle(n, tape={CODE: bar(opening=1000 + n)})
+        j.append(local.reports, SEED, items, "CLOSE", {}, observations)
+        j.append(
+            local.reports,
+            SEED,
+            items,
+            "SIGNAL",
+            dict(workspace=SPACE),
+            snapshot(n + 1) | dict(asOf=Clock.current),
+        )
+        snapshot_copy = deepcopy(items)
+        first = validation_accounts.replay(items)
+        assert items == snapshot_copy == j.load(local.reports, SEED)
+        assert observations["bars"][day(n + 1)][CODE]["open"] == 1000 + n
+        first.latest[CODE]["close"] = 99
+        assert items == snapshot_copy
+        second = validation_accounts.replay(items)
+        assert first.history == second.history and len(second.history) == n + 1
+        result = validation_review.review(second)
+        assert len(result["cumulative"]["accounts"]) == 20
+        refs = report.close_months(local.reports, items, result["months"])
+        if sealed:
+            assert refs == sealed
+        sealed = refs
+    assert len(sealed) == 1 and sealed[0]["month"] == day(0)[:7]
+    assert len(items) == 13 and items == j.load(local.reports, SEED)
+
+
+def test_only_persisted_milestones_advance_a_busy_review_before_peer_lookups(local, monkeypatch):
+    items = start(local)
+    events = []
+    service = validation_live.Validation(local, SEED, None, None, events.append)
+    original = service.status()["receipt"]
+    service.busy = True
+    service._progress(dict(stage="PREVIEW", day=day(1), receipt="x"))
+    assert service.status()["receipt"] == original
+    with pytest.raises(ValueError, match="unconfirmed"):
+        service._progress(dict(stage="VALIDATION_CLOSE", day=day(1), receipt="x"))
+    assert service.status()["receipt"] == original
+    Clock.current = day(1) + "T20:15:00+08:00"
+    closed = j.append(local.reports, SEED, items, "CLOSE", {}, settle(0))
+    service._progress(dict(stage="VALIDATION_CLOSE", day=day(1), receipt=closed["sha"]))
+    at_close = service.status()
+    assert at_close["phase"] == "SIGNAL" and not at_close["registered"] and at_close["busy"]
+    assert at_close["through"] == day(1) and at_close["receipt"] == closed["sha"]
+    signal = j.append(
+        local.reports, SEED, items, "SIGNAL", {}, snapshot(1) | dict(asOf=Clock.current)
+    )
+    service._progress(dict(stage="VALIDATION_SIGNAL", day=day(1), receipt=signal["sha"]))
+    after = service.status()
+    assert after["phase"] == "PEERS" and after["registered"] and after["busy"]
+    assert after["receipt"] == signal["sha"]
+    assert [e["stage"] for e in events] == ["PREVIEW", "VALIDATION_CLOSE", "VALIDATION_SIGNAL"]
+    assert not after["opinions"]
+    (local.reports / validation_live.diagnosis_opinions.GROUP).mkdir()
+    assert service.status()["opinions"] and service.status()["receipt"] == signal["sha"]
+
+
+def test_retry_only_unavailable_peer_evidence_within_preopening_window(local, monkeypatch):
+    items = start(local)
+    monkeypatch.setattr(validation_live, "datetime", Clock)
+    callbacks = []
+
+    class Worker:
+        def __init__(self, target, args, daemon):
+            self.invoke = lambda: target(*args)
+
+        def start(self):
+            callbacks.append(self.invoke)
+
+    monkeypatch.setattr(validation_live, "Thread", Worker)
+    outcomes = iter(["UNAVAILABLE", "CHECKED"])
+
+    def retry(*a, **kw):
+        state = next(outcomes)
+        return dict(
+            status="UNCHANGED",
+            stage="LOAD",
+            error=None,
+            sha=state,
+            day=day(0),
+            peerReview=dict(status=state),
+        )
+
+    monkeypatch.setattr(cycle, "update", retry)
+    monkeypatch.setattr(report, "build", lambda *a, **kw: {})
+    record = dict(day=day(0), fresh=True, sha=SPACE)
+    svc = validation_live.Validation(local, SEED, None, None, lambda e: None)
+    svc.check(record)
+    assert svc.status()["phase"] == "PEERS"
+    callbacks.pop()()
+    svc.check(record)
+    assert not callbacks and svc.status()["completed"] == "UNAVAILABLE"
+    Clock.current = day(0) + "T19:00:00+08:00"
+    svc.check(record)
+    callbacks.pop()()
+    assert svc.status()["completed"] == "CHECKED"
+    Clock.current = day(0) + "T20:00:00+08:00"
+    svc.check(record)
+    assert not callbacks
+    # A restart cannot initiate an already expired supplementary screen.
+    Clock.current = day(1) + "T09:15:00+08:00"
+    validation_live.Validation(local, SEED, None, None, lambda e: None).check(record)
+    assert not callbacks and items == j.load(local.reports, SEED)

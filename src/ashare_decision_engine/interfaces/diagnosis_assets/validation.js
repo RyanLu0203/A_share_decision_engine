@@ -5,6 +5,7 @@ const {
   standalone,
   session,
   live,
+  edition,
 } = JSON.parse(document.getElementById("data").textContent);
 const root = session ? "/" : "./离线诊股.html";
 const tabs = {
@@ -35,6 +36,26 @@ const state = {
   month: R?.months.at(-1)?.month || "",
   period: D?.end.slice(0, 7),
 };
+// Only display settings survive an automatic refresh. No token or report enters history.
+function restoreView(saved) {
+  if (!saved || saved.page !== state.page) return;
+  const allowed = {
+    base: ["C", "R6"],
+    cost: [1, 2],
+    slots: [5, 8],
+    line: ["nav", "dd"],
+    series:
+      state.page === "history"
+        ? ["TECH", "ENTER", "EXIT", "TREND", "VOLUME", "ZONES"]
+        : ["TECH", "ENTER", "NEWS", "TECH_NEWS"],
+    month: R?.months.map((v) => v.month) || [],
+    period: D?.monthly?.map((v) => v.month) || [],
+  };
+  for (const [key, values] of Object.entries(allowed)) {
+    if (values.includes(saved[key])) state[key] = saved[key];
+  }
+}
+if (session) restoreView(history.state?.view);
 const $ = (id) => document.getElementById(id);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -114,6 +135,7 @@ function show() {
   $("subtitle").textContent = R
     ? `V2.1　·　${R.start} 启动　·　每组 10 万元　·　${R.cumulative?.days || 0} 个交易日已结算`
     : "V2.1　·　C 组与 R6 独立研究账户";
+  if (edition) $("subtitle").textContent += "　·　" + edition + " 版";
   $("tabs").innerHTML = Object.entries(tabs)
     .map(
       ([k, v]) =>
@@ -133,7 +155,25 @@ function show() {
   displayStatus(live);
   $("main").querySelectorAll(".plot").forEach(draw);
   document.querySelector('[data-act="csv"]').disabled = !$("main").querySelector("table");
-  document.title = tabs[state.page] + " · 模拟验证 · A / SHARE";
+  document.title = tabs[state.page] + " · 模拟验证" + (edition ? " " + edition : "") + " · A / SHARE";
+}
+function needsRefresh(previous, current) {
+  if (!current) return false;
+  if (current.receipt && current.receipt !== previous?.receipt) return true;
+  return (
+    !current.busy && (current.completed !== previous?.completed || current.opinions !== previous?.opinions)
+  );
+}
+function progressText(status) {
+  if (status?.phase === "PEERS") return "今日信号已登记。正在补充同行资料，已登记的名单和仓位保持不变。";
+  if (status?.phase === "SIGNAL" && status.through && !status.registered)
+    return "已结算至 " + status.through + "，正在核验下一交易日的信号。";
+  if (status?.phase === "CLOSE") return "正在逐笔核对模拟成交、持仓和现金。完成前保留上一份账本。";
+  return "正在核验公开行情和模拟账本，保留上一版结果。";
+}
+function reloadReview() {
+  history.replaceState({ view: { ...state } }, "", location.href);
+  location.reload();
 }
 function displayStatus(status, failure = false) {
   $("updates").innerHTML = "";
@@ -234,23 +274,21 @@ async function refresh() {
       cache: "no-store",
     });
     if (r.status === 403) {
-      location.reload();
+      reloadReview();
       return;
     }
     if (!r.ok) throw Error();
     const p = await r.json(),
       v = p.validation;
-    if (v?.receipt !== live?.receipt && !v?.busy) {
-      location.reload();
+    if (needsRefresh(live, v)) {
+      reloadReview();
       return;
     }
     short = !!(p.busy || v?.busy);
-    if (short)
-      $("updates").innerHTML = '<div class="notice">正在核验公开行情和模拟账本，保留上一版结果。</div>';
+    if (short) $("updates").innerHTML = '<div class="notice">' + esc(progressText(v)) + "</div>";
     else displayStatus(v, !!p.failure);
   } catch {
-    $("updates").innerHTML =
-      '<div class="notice warn">暂时无法连接本机工作台，仍可查看已载入的资料。</div>';
+    $("updates").innerHTML = '<div class="notice warn">暂时无法连接本机工作台，仍可查看已载入的资料。</div>';
   } finally {
     busy = false;
     if (!document.hidden) timer = setTimeout(refresh, short ? 4500 : 60000);
@@ -261,6 +299,6 @@ if (session) {
   refresh();
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) location.reload();
+    if (event.persisted) reloadReview();
   });
 }

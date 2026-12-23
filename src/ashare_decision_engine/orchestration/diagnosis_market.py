@@ -25,6 +25,7 @@ from ashare_decision_engine.data.providers.public_universe import CALENDAR_ENDPO
 from ashare_decision_engine.data.quote_review import check_eod, is_monthly_stock
 from ashare_decision_engine.data.research_review import validate_projection
 from ashare_decision_engine.orchestration.quote_race import SOURCE_ERRORS, QuoteAttempt, race_quotes
+from ashare_decision_engine.reporting.diagnosis_batch import already_projected, projection
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 from ashare_decision_engine.storage._decision_snapshot_io import resolve_existing_root
 
@@ -39,12 +40,18 @@ type Notice = Callable[[Row], None]
 
 
 @dataclass(frozen=True)
-class Panel:
+class PanelWindow:
+    """Fully checked sessions and evidence clocks, without retaining every price."""
+
     digest: str
     day: str
     days: list[str]
     clocks: list[Row]
     observed: str
+
+
+@dataclass(frozen=True)
+class Panel(PanelWindow):
     prices: dict[str, dict[str, list[Any]]]
     names: dict[str, list[str]]
     rates: dict[str, dict[str, str]]
@@ -369,7 +376,25 @@ def _decode(source: str, fields: Row) -> dict[str, list[Any]]:
     return result
 
 
+def _verified_fields(source: str, receipt: str, fields: Row) -> Row:
+    # The entire receipt's hash and binding were checked before decoding. Adjacent panels
+    # usually contain 60 of the very same sessions. Return a fresh table for every caller.
+    return projection(("panel-fields", source, receipt), lambda: _decode(source, fields))
+
+
 def load_panel(reports: Path, digest: str) -> Panel:
+    panel = _panel(reports, digest, window_only=False)
+    if not isinstance(panel, Panel):
+        raise ValueError("expected full market panel")
+    return panel
+
+
+def panel_window(reports: Path, digest: str) -> PanelWindow:
+    """Recheck sources and calendars even when only continuity metadata will be used."""
+    return _panel(reports, digest, window_only=True)
+
+
+def _panel(reports: Path, digest: str, *, window_only: bool) -> PanelWindow:
     data = read_report(reports, PANELS, digest)
     start, end = _clock(data["started"]), _clock(data["observed"])
     through = date.fromisoformat(data["through"])
@@ -378,6 +403,7 @@ def load_panel(reports: Path, digest: str) -> Panel:
         raise ValueError("two matching trading calendars required")
     calendars = []
     prices = {}
+    priced: set[str] = set()
     names: dict[str, list[str]] = {}
     rates: dict[str, dict[str, str]] = {}
     seen: set[tuple[str, str]] = set()
@@ -424,10 +450,18 @@ def load_panel(reports: Path, digest: str) -> Panel:
             continue
         dt = date.fromisoformat(day)
         check_eod(dt, begin)
-        if source in (BAR, LATEST):
-            prices[day] = _decode(source, fields)
-        elif source == STATUS:
-            names = _decode(source, fields)
+        if source in (BAR, LATEST, STATUS):
+            if source != STATUS and fields:
+                priced.add(day)
+            # Always check the original digest and clock above. For a calendar-only reader
+            # it is enough to know that these exact rows have already passed _decode.
+            if window_only:
+                if not already_projected(("panel-fields", source, note["sha"])):
+                    _verified_fields(source, note["sha"], fields)
+            elif source == STATUS:
+                names = _verified_fields(source, note["sha"], fields)
+            else:
+                prices[day] = _verified_fields(source, note["sha"], fields)
         elif fields:
             validate_projection(source, fields, dt, begin)
             rates[source + day] = fields
@@ -435,8 +469,10 @@ def load_panel(reports: Path, digest: str) -> Panel:
     if (
         not days
         or days != data["days"]
-        or not prices.get(days[-1])
+        or days[-1] not in priced
         or seen != set(_plan(days)) | {_keys(c) for c in calendars}
     ):
         raise ValueError("session, calendar, or observation mismatch")
+    if window_only:
+        return PanelWindow(digest, days[-1], days, data["attempts"], data["observed"])
     return Panel(digest, days[-1], days, data["attempts"], data["observed"], prices, names, rates)

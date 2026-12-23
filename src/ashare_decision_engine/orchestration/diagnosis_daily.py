@@ -14,11 +14,13 @@ from ashare_decision_engine.orchestration import (
     diagnosis_market,
     diagnosis_month,
     diagnosis_recheck,
+    stock_requests,
 )
 from ashare_decision_engine.orchestration.diagnosis_context import collect_context, recover_history
 from ashare_decision_engine.orchestration.diagnosis_detail import detail_events
-from ashare_decision_engine.orchestration.diagnosis_enrichment import enrich_stock
+from ashare_decision_engine.orchestration.diagnosis_enrichment import apply_stock, collect_stock
 from ashare_decision_engine.reporting import diagnosis_diary as diary
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_center import build_center, compose, inputs, restore
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 from ashare_decision_engine.storage.layout import LakeLayout
@@ -40,16 +42,22 @@ def _enrich(
     symbols = priority(data)[:count] if repeat is None else list(repeat)
     if watch and watch in c["rows"] and watch not in symbols:
         symbols.insert(0, watch)
-    args = inputs(data)
-    changed = False
-    for code in symbols:
+    existing = c.get("research", {})
+    missing = [s for s in symbols if s not in c["details"] or s not in existing]
+
+    def fetch(code: str, send: Notice) -> dict[str, Row]:
         detail = None if code in c["details"] else detail_events(layout, code, c["market"]["days"])
-        context = None if code in c.get("research", {}) else collect_context(layout, data, code)
-        for event in enrich_stock(code, c, args, detail=detail, context=context):
-            if event["stage"] in {"REVIEW", "CONTEXT"}:
-                changed = True
+        context = None if code in existing else collect_context(layout, data, code)
+        return collect_stock(code, send, detail=detail, context=context)
+
+    observations = stock_requests.collect(missing, fetch, emit)
+    if not observations:
+        return data
+    args = inputs(data)
+    for code, results in observations.items():
+        for event in apply_stock(code, c, args, results):
             emit(event)
-    return compose(layout, **args) if changed else data
+    return compose(layout, **args)
 
 
 def _preserve_close(layout: LakeLayout, old: Row, fresh: Row, run: Row, emit: Notice) -> Row:
@@ -182,6 +190,7 @@ def _fresh(layout: LakeLayout, base: Row, run: Row, emit: Notice) -> Row:
     return fresh
 
 
+@within_run
 def cycle(
     layout: LakeLayout,
     seed: str,
