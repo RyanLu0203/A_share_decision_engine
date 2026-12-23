@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{HASH}}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>模拟验证与月度复盘 · A / SHARE</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<a class="skip" href="#main">跳至内容</a>
+<header><div class="frame brand">
+  <a id="desk" href="./离线诊股.html"><strong>A <i>/</i> SHARE</strong><span>诊股工作台</span></a>
+  <div class="mode"><span id="clock"></span><a id="back" href="./离线诊股.html">返回诊股 ↗</a></div>
+</div></header>
+<div class="frame">
+  <section class="heading"><div><h1>模拟验证与月度复盘</h1><p id="subtitle">独立研究账户 · 仅供复核</p></div>
+    <div class="actions"><button data-act="print">打印本页</button><button class="solid" data-act="csv">导出表格 ↓</button></div>
+  </section>
+  <nav id="tabs" aria-label="复盘页面"></nav>
+  <div id="updates" role="status" aria-live="polite"></div>
+  <div id="controls"></div>
+  <main id="main" tabindex="-1"><noscript>请使用支持 JavaScript 的浏览器打开本地报告。</noscript></main>
+  <footer>仅供研究 · 所有交易均为模拟 · 与个人模拟账本隔离 · 无交易权限</footer>
+</div>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>{{APP}}</script>
+</body></html>

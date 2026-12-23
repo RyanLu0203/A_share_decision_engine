@@ -6,6 +6,8 @@
 
 ### Stock diagnosis research track
 
+[The V2.1 validation study](VALIDATION_SIMULATION.md) locks each public C and R6 observation before the next opening. Separate ledgers compare technical entry and exit, adverse news and their combination under two cost schedules. A month closes on the first verified subsequent close. The review distinguishes missing research, unchanged behavior, late evidence and carryover from earlier decisions. All accounts are research simulations. No model submission is triggered by a review.
+
 [The V2 research workbench](DIAGNOSIS_V2.md) adds foreground catch-up, dated price adjustments, support and resistance comparisons, an annual enterprise value bridge, event evidence checks, 104 development accounts and a separate local paper journal. The signed input history and turnover checks are independent of browser state. Scheduled model calls, broker orders, deployment of experimental weights and use of the reserved evaluation period remain outside this track.
 
 [The V1.5 workbench](SINGLE_STOCK_DIAGNOSIS.md) uses public observations and keeps independent immutable monthly, daily, filing, financing, document, event and judgment receipts. Its four logical roles share a single optional, previewed event request. Local rules own all score and risk decisions. News has zero weight. The first-seen matched-pair comparison measures subsequent price changes over 3, 5, 10 and 20 completed sessions. Missing outcomes remain unavailable. This descriptive study grants no P3, P7 or P8 permissions. [Architecture and acceptance plan](DIAGNOSIS_ROADMAP.md) covers the implementation and remaining validation work.

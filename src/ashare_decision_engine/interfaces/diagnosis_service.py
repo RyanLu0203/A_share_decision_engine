@@ -222,6 +222,7 @@ def create_center(
     network: bool,
     repo: Path | None = None,
     pulse: Callable[[bool], Row] | None = None,
+    validation: Callable[[str], bytes] | None = None,
 ) -> FastAPI:
     if network and data["sample"]:
         raise ValueError("fictional examples cannot be sent to public providers")
@@ -245,6 +246,19 @@ def create_center(
         "Content-Security-Policy": "frame-ancestors 'none'",
     }
 
+    if validation is not None:
+        from ashare_decision_engine.interfaces.validation_render import link
+
+        if not token or pulse is None or "workbench" not in data:
+            raise ValueError("validation requires the foreground workbench")
+        raw = link(raw)
+
+        @app.get("/validation")
+        def monthly_review(request: Request) -> Response:
+            if request.headers.get("host") != host or not token:
+                raise HTTPException(403, "local only")
+            return Response(content=validation(token), media_type="text/html", headers=headers)
+
     if pulse is not None and "workbench" in data:
         # The local launcher can discover an existing operator session without
         # retrieving the HTML, session token, stock selection or personal data.
@@ -256,6 +270,7 @@ def create_center(
                 headers={
                     **headers,
                     "X-Research-View": data["workbench"]["version"],
+                    **({"X-Research-Validation": "2.1"} if validation else {}),
                     "X-Research-Seed": data["workbench"]["seed"],
                     "X-Research-Workspace": data["workbench"].get("sha", ""),
                 }

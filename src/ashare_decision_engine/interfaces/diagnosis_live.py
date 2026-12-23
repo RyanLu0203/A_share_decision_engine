@@ -10,6 +10,7 @@ from threading import Lock, Thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ashare_decision_engine.interfaces.diagnosis_service import create_center
+from ashare_decision_engine.interfaces.validation_live import Validation
 from ashare_decision_engine.orchestration import diagnosis_market as market
 from ashare_decision_engine.orchestration import diagnosis_month
 from ashare_decision_engine.orchestration import diagnosis_workspace as ws
@@ -34,6 +35,8 @@ def due(record: Row, at: datetime) -> bool:
 class Workbench:
     """The browser initiates checks. No task is installed or scheduled on the host."""
 
+    validation: Validation | None = None
+
     def __init__(
         self,
         layout: LakeLayout,
@@ -45,6 +48,8 @@ class Workbench:
         watch: str | None,
         study: str | None,
         emit: Callable[[Row], None],
+        validation: bool = False,
+        development: str | None = None,
     ) -> None:
         self.layout = layout
         self.repo = repo
@@ -54,6 +59,8 @@ class Workbench:
         self.watch = watch
         self.study = study
         self.emit = emit
+        if validation:
+            self.validation = Validation(layout, seed, study, development, emit)
         self.lock = Lock()
         self.busy = False
         self.failure: str | None = None
@@ -106,6 +113,7 @@ class Workbench:
             network=True,
             repo=self.repo,
             pulse=self.pulse,
+            validation=self.validation.page if self.validation else None,
         )
         self.emit(dict(stage="WORKBENCH", **desk.summary(data)))
         return record, server
@@ -118,6 +126,8 @@ class Workbench:
             record, server = self._server(updated["sha"])
             with self.lock:
                 self.record, self.server = record, server
+            if self.validation:
+                self.validation.check(record)
         except Exception as exc:
             self.failure = type(exc).__name__
             self.emit(dict(stage="ARCHIVED", error=self.failure))
@@ -151,7 +161,10 @@ class Workbench:
                 self.failure = None
                 self.activity = {"stage": "PLAN"}
                 Thread(target=self._refresh, args=(manual,), daemon=True).start()
+            if self.validation and not self.busy and not due(self.record, now):
+                self.validation.check(self.record)
             return dict(
+                **({"validation": self.validation.status()} if self.validation else {}),
                 workspace=self.record["sha"],
                 day=self.record["day"],
                 busy=self.busy,

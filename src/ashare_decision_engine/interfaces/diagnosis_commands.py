@@ -293,6 +293,8 @@ def serve(
     study: str | None = None,
     review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
     watch: str | None = None,
+    validation: bool = False,
+    development: str | None = None,
 ) -> None:
     """Serve a pinned center on 127.0.0.1. Public lookups require --allow-network."""
     from ashare_decision_engine.orchestration.diagnosis_market import capture, last_cutoff
@@ -311,6 +313,12 @@ def serve(
         data = restore(layout, bundle)
         if allow_network and data["sample"]:
             raise typer.BadParameter("no network for fictional examples")
+        if validation and not (workbench and allow_network):
+            raise typer.BadParameter(
+                "--validation needs --workbench --allow-network, use diagnose validation for offline review"
+            )
+        if development and not (validation and study):
+            raise typer.BadParameter("--development requires --validation and its V2 --study")
         if study and not workbench:
             raise typer.BadParameter("--study requires --workbench")
         if workbench and data["sample"]:
@@ -349,6 +357,8 @@ def serve(
                         watch=watch,
                         study=study,
                         emit=_show,
+                        validation=validation,
+                        development=development,
                     )
                     bundle, visible_day = center.record["current"], center.record["day"]
                 else:
@@ -690,3 +700,60 @@ def paper_review(
             bundle, data = diary.latest(layout, seed, market.last_cutoff(datetime.now(UTC)))
             _show(paper.settle(layout, seed, bundle, data, emit=_show))
         _show(paper.replay(layout, seed))
+
+
+@app.command("validation")
+def validation_review(
+    seed: str,
+    root: Root = None,
+    study: str | None = None,
+    development: str | None = None,
+    workspace: str | None = None,
+    allow_network: bool = False,
+    verify: bool = False,
+    watch: str | None = None,
+) -> None:
+    """Review the independent C/R6 journal. Optional public refresh never calls a model."""
+    from ashare_decision_engine.interfaces.validation_render import render
+    from ashare_decision_engine.orchestration import diagnosis_workspace as ws
+    from ashare_decision_engine.orchestration import validation_cycle
+    from ashare_decision_engine.reporting import validation_development as archive
+    from ashare_decision_engine.reporting import validation_report as report
+    from ashare_decision_engine.reporting.diagnosis_evidence import publish
+
+    if (workspace or watch) and not allow_network:
+        raise typer.BadParameter("offline review only consumes the sealed journal")
+    if development and not study:
+        raise typer.BadParameter("give the matching --study for --development")
+    if workspace and watch:
+        raise typer.BadParameter("a pinned workspace already defines its watch list")
+    with _guard():
+        _, layout = _context(root)
+        history = archive.load(layout.reports, development, study) if development else None
+        run = None
+        if allow_network:
+            if not workspace:
+                workspace = ws.acquire(
+                    layout, seed, study=study, network=True, count=5, watch=watch, emit=_show
+                )["sha"]
+            run = validation_cycle.update(layout, seed, workspace, network=True, emit=_show)
+            _show(run)
+        summary = report.build(layout, seed, save=True, verify=verify)
+        page = publish(
+            layout.reports, report.GROUP, render(summary, history, standalone=True), "html"
+        )
+        _show(
+            dict(
+                status="VERIFIED" if verify else "ARCHIVED",
+                through=summary["through"],
+                registered=summary["registered"],
+                first=summary["first"],
+                last=summary["last"],
+                sessions=(summary["cumulative"] or {}).get("days", 0),
+                closed=summary["closedReceipts"],
+                receipt=summary["sha"],
+                page=str(page),
+            )
+        )
+        if run and run["status"] in {"PARTIAL", "BLOCKED"}:
+            raise typer.Exit(1)
