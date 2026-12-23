@@ -6,18 +6,22 @@ import argparse
 import csv
 import hashlib
 import json
+import warnings
 from collections import defaultdict
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+import diagnosis_enterprise_plans as enterprise
 import duckdb
 import flow_inputs
 from diagnosis_timing import restore_filter, signals
 from flow_study import OUTPUT as V4
+from joint_market import load_market
 from regime_study import _annotate
 from timing_inputs import check_baseline
-from timing_study import CAPITAL, REPORTS, ROOT
+from timing_study import CAPITAL, REPORTS, ROOT, _flags
 
 from ashare_decision_engine.backtest.flow_context import flows
 from ashare_decision_engine.backtest.flow_recovery import CONTROLS, flow_path
@@ -172,7 +176,7 @@ def _compare(
         "second_annual": metrics["second"]["annualized_return"],
     }
     if "R6" in base:
-        for other in ("C", "R6", "F6"):
+        for other in ("C", "R6", "F6", "MATCH", "ISSUER_MATCH", "HYBRID", "HYBRID_FLOW"):
             if other not in base or other == meta["rule"]:
                 continue
             contrast = summarize_pair(rows, base[other], metrics, reference[other])
@@ -186,6 +190,26 @@ def _compare(
     return summary
 
 
+def payout_check(db: Any, actions: Row) -> Row:
+    """Sensitivity only. Reconcile an announced per-share precision difference, never rewrite input."""
+    day = date(2021, 7, 5)
+    record = date(2021, 7, 2)
+    event = ("000671", record, day, None, 0.380643, 0.0)
+    other = db.execute(
+        """
+        SELECT DISTINCT (payload->>'Amount')::DOUBLE FROM dev.capital_actions
+        WHERE security_id='000671' AND ex_date=? AND logical_table='TRD_Cptl' AND source_state='CA'
+    """,
+        [day],
+    ).fetchall()
+    if actions.get(day, []).count(event) != 1 or other != [(0.3806425,)]:
+        raise ValueError("unresolved cash distribution precision")
+    return {
+        **actions,
+        day: [(*row[:4], other[0][0], row[5]) if row == event else row for row in actions[day]],
+    }
+
+
 def run(database: Path, digest: str) -> tuple[Row, Row]:
     before = database.stat()
     manifest, saved = read_reference(digest)
@@ -193,7 +217,7 @@ def run(database: Path, digest: str) -> tuple[Row, Row]:
     src = flow_inputs.evidence(database, inputs["macro"], inputs["margin"])
     study = src.base.prior
     days, bars, actions, rights, _ = study.market
-    configs = {**SPECS}
+    configs = {**SPECS, **enterprise.CONFIGS}
     plans = {"C": study.plans}
     features = observations(study.levels, study.breadth)
     macro = contexts(
@@ -205,18 +229,36 @@ def run(database: Path, digest: str) -> tuple[Row, Row]:
     }
     with duckdb.connect(str(database), read_only=True) as db:
         db.execute("SET threads=4")
+        extended, enterprise_meta = enterprise.prepare(db, database, inputs["joint_report"])
+        plans.update(extended)
+        codes = sorted(
+            {c for p in plans.values() for x in p.values() for group in x.values() for c in group}
+        )
+        with warnings.catch_warnings(record=True) as logs:
+            warnings.simplefilter("always")
+            timeline, bars, actions, rights, index = load_market(db, codes, days[0], days[-1])
+        if timeline != days or any(study.levels[d] != v for d, v in index.items()):
+            raise ValueError("universe extension changed the benchmark or trading dates")
+        flags = _flags(sorted(str(x.message) for x in logs), actions, days)
+        exact = payout_check(db, actions)
         tape, diag, observed = signals(
-            db, days, [x for p in plans.values() for x in p.values()], bars
+            db, days, [*plans["C"].values(), *plans["HYBRID"].values()], bars
         )
     tables: Row = defaultdict(list)
     tables["signals"] = observed
+    tables["targets"] = [
+        dict(selection=k, slots=n, signal_day=d.isoformat(), symbols="|".join(g), count=len(g))
+        for k, p in plans.items()
+        for n, plan in p.items()
+        for d, g in plan.items()
+    ]
     checked = 0
     for slots in (5, 8):
         for cost in (1, 2):
             controls: Row = {}
             metrics: Row = {}
             for name, (mode, screen, entry) in configs.items():
-                scope = "C"
+                scope = name if name in plans else ("HYBRID" if name in enterprise.CONFIGS else "C")
                 target = plans[scope][slots]
                 market, decisions = (
                     restore_filter(paths[mode], target, tape)
@@ -250,7 +292,42 @@ def run(database: Path, digest: str) -> tuple[Row, Row]:
                         raise ValueError("changed archived budget or signal")
                     checked += len(rows)
                 meta = dict(rule=name, slots=slots, cost=cost, selection=scope, regime=mode)
-                _compare(rows, trades, stats, controls, metrics, meta, tables)
+                summary = _compare(rows, trades, stats, controls, metrics, meta, tables)
+                owned = {r["day"]: r["holdings"] for r in rows}
+                encountered = [w for w, (d, c) in flags.items() if c in owned.get(d, {})]
+                summary.update(
+                    held_action_warnings=len(encountered), action_notes="|".join(encountered)
+                )
+                if encountered:
+                    if encountered != ["ACTION_RATIO_MISMATCH CA 000671 ex=2021-07-05"]:
+                        raise ValueError("unreviewed action on a held date")
+                    precise, _, _ = run_timed(
+                        target,
+                        slots,
+                        CAPITAL,
+                        cost,
+                        days,
+                        bars,
+                        exact,
+                        rights,
+                        rule=config,
+                        stock=tape[screen] if screen else {},
+                        market=market,
+                    )
+                    tables["payout_precision"].append(
+                        dict(
+                            **meta,
+                            source_amount=0.380643,
+                            announced_amount=0.3806425,
+                            final_nav=rows[-1]["nav"],
+                            alternate_nav=precise[-1]["nav"],
+                            nav_difference=precise[-1]["nav"] - rows[-1]["nav"],
+                            affected_positions=sum(
+                                x["holdings"] != y["holdings"]
+                                for x, y in zip(rows, precise, strict=True)
+                            ),
+                        )
+                    )
             print("replayed", slots, cost, len(controls), flush=True)
     after = database.stat()
     if (before.st_ino, before.st_size, before.st_mtime_ns) != (
@@ -268,7 +345,10 @@ def run(database: Path, digest: str) -> tuple[Row, Row]:
         split=SPLIT,
         capital=CAPITAL,
         experiments=configs,
-        exploratory=["F0_CONFIRM", "F6_CONFIRM"],
+        exploratory=["F0_CONFIRM", "F6_CONFIRM", *enterprise.CONFIGS],
+        enterprise=enterprise_meta,
+        action_warnings=list(flags),
+        precision_source="https://pdf.dfcfw.com/pdf/H2_AN202106251499975801_1.pdf#page=3",
         technical=CONFIG,
         counts=diag,
         verifiedAccountDays=checked,
@@ -300,6 +380,9 @@ def save(report: Row, tables: Row, replay: str | None) -> Path:
     sources = [
         Path(__file__),
         Path(__file__).with_name("diagnosis_timing.py"),
+        Path(__file__).with_name("diagnosis_enterprise_plans.py"),
+        ROOT / "src/ashare_decision_engine/backtest/timing_account.py",
+        ROOT / "src/ashare_decision_engine/backtest/joint_account.py",
         ROOT / "src/ashare_decision_engine/features/diagnosis_zones.py",
     ]
     report["implementation"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}

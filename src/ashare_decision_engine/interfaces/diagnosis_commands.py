@@ -551,3 +551,43 @@ def continuity(
         _show(result)
         if result["refreshError"] or result["missing"] or result["through"] != result["until"]:
             raise typer.Exit(1)
+
+
+@app.command("enterprise")
+def enterprise(
+    bundle: str,
+    root: Root = None,
+    receipt: str | None = None,
+    allow_network: bool = False,
+    symbol: str | None = None,
+) -> None:
+    """Reconcile the annual EV/EBITDA bridge. No network or external model by default."""
+    from ashare_decision_engine.orchestration import diagnosis_enterprise as bridge
+    from ashare_decision_engine.reporting.diagnosis_center import restore
+
+    if receipt and allow_network:
+        raise typer.BadParameter("choose an archived observation or collect a new one")
+    with _guard():
+        _, layout = _context(root)
+        data = restore(layout, bundle)
+        if data["sample"]:
+            raise ValueError("a public market bundle is required")
+        if symbol and symbol not in data["center"]["rows"]:
+            raise ValueError("unknown stock")
+        result = (
+            bridge.load(layout.reports, data, receipt)
+            if receipt
+            else bridge.current(layout.reports, data, allow_network, _show)
+        )
+        if not result:
+            _show({"status": "MISSING", "period": data["period"]})
+            raise typer.Exit(1)
+        _show(
+            {
+                **{k: v for k, v in result.items() if k != "rows"},
+                "symbol": symbol,
+                "detail": result["rows"][symbol] if symbol else None,
+            }
+        )
+        if any(n["error"] for n in result["sources"]):
+            raise typer.Exit(1)
