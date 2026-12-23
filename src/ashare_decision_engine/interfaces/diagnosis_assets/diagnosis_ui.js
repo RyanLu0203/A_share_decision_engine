@@ -25,7 +25,7 @@ const clock = (d) =>
   d ? new Date(Date.parse(d) + 8 * 3600000).toISOString().slice(0, 19).replace("T", " ") : "未载入";
 const signed = (v, n = 2) =>
   `<span class="${v > 0 ? "up" : v < 0 ? "down" : "muted"}">${pct(v, n, true)}</span>`;
-const inCenter = () => D.center && (S.page === "find" || (S.page === "stock" && !S.monthly));
+const inCenter = () => D.center && ((D.workbench && ["paper", "trials", "health"].includes(S.page)) || S.page === "find" || (S.page === "stock" && !S.monthly));
 const dateStamp = () => inCenter() ? D.center.market.day : (S.page === "history" && H ? H.asOf.slice(0, 10) : D.date);
 const HELP = {
   c: "估值取 B/P、E/P、经营现金流／市值三个行业分位的均值，再对估值前档应用财务门槛。质量分仅用于解释。估值与质量各占一半的是研究对照组 E。",
@@ -39,6 +39,9 @@ const icons = {
   sectors: "M3 18v-6h4v6z M10 18V5h4v13z M17 18V9h4v9z M2 21h20",
   pool: "M4 5h16M4 10h10M4 15h8M4 20h6M15 16l2 2 4-5",
   stock: "M15.6 15.6 21 21M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M5.7 10H8l1.3-3 2.1 6 1.3-3H15",
+  trials: "M3 20h18M4 16l5-6 4 3 7-9M15 4h5v5",
+  paper: "M3 7h18v13H3zM7 7V4h10v3M3 12h18M10 12v2h4v-2",
+  health: "M3 3v18h18M5 13h4l2-7 3 11 2-6h5",
   plan: "M10 3a9 9 0 1 0 11 11H10z M14 2v8h8a9 9 0 0 0-8-8z",
   review: "M5 3h14v18H5z M9 7h6M9 11h5M9 15l2 2 5-5",
   history: "M3 4v5h5M4 8a9 9 0 1 1-.3 7M12 7v5l3 2",
@@ -78,9 +81,12 @@ const NAV = {
   pool: "股票筛选",
   stock: "个股诊断",
   watch: "我的自选",
-  plan: "模拟建仓",
+  plan: D.workbench ? "预算试算" : "模拟建仓",
+  paper: "模拟账户",
+  trials: "模型对照",
+  health: "更新记录",
   review: "持仓体检",
-  history: "策略复盘",
+  history: D.workbench ? "策略回放" : "策略复盘",
   sources: "数据与方法",
 };
 const EMPTY = {
@@ -216,20 +222,20 @@ function shell() {
   $("#side").innerHTML =
     `<div class="brand"><svg width="36" height="36" viewBox="0 0 38 38" aria-hidden="true"><path d="M2 32 16 5h6l-4 9-9 18z" fill="#3ed6bd"/><path d="m21 17 4-8 12 23h-8zM14 32l5-10 5 10z" fill="#ecf8fa"/></svg><div><b>A<span>/</span>SHARE</b><small>诊股研究台</small></div></div>
   <nav><h5>研究</h5>${(D.center ? ["find", "stock", "watch", "home", "sectors", "pool"] : ["home", "sectors", "pool", "stock", "watch"]).map(navItem).join("")}
-  <h5>组合</h5>${["plan", "review", "history"].map(navItem).join("")}
-  <h5>管理</h5>${navItem("sources")}</nav>
-  <div class="sidefoot">${button("guide", icon("book") + " 使用指南", "", "guidebtn")}<div class="offline"><i></i>${D.session ? "本机联网" : "本地离线"}<span>${D.center ? "V1.5" : "V1 Demo"}</span></div></div>`;
+  <h5>组合</h5>${(D.workbench ? ["paper", "trials", "plan", "review", "history"] : ["plan","review","history"]).map(navItem).join("")}
+  <h5>管理</h5>${D.workbench ? navItem("health") : ""}${navItem("sources")}</nav>
+  <div class="sidefoot">${button("guide", icon("book") + " 使用指南", "", "guidebtn")}<div class="offline"><i></i>${D.session ? "本机联网" : "本地离线"}<span>${D.workbench ? "V2" : D.center ? "V1.5" : "V1 Demo"}</span></div></div>`;
   $("#top").innerHTML = `${button("menu", icon("menu", 20), "", "iconbtn menubtn", "切换菜单")}
     <div class="searchbox">${icon("search", 18)}<input type="search" id="global" autocomplete="off" aria-label="搜索股票代码或名称" role="combobox" aria-expanded="false" aria-controls="matches" placeholder="搜索股票代码或名称"><kbd>⌘ K</kbd>
       <div id="matches" hidden role="listbox" aria-label="匹配的股票"></div></div>
     <div class="topright">${D.status === "PARTIAL" && S.page !== "history" ? button("go", "<i></i> 部分数据待核", "sources", "incomplete", "查看数据缺项") : ""}${button("go", icon("calendar", 16) + `<span>${stageLabel()}</span><b>${dateStamp().replaceAll("-", ".")}</b>`, "sources", "clockbtn", "查看研究时点与来源")}<i class="bar"></i>${button("guide", icon("info", 18) + "<span>研究说明</span>", "", "guidebtn", "研究说明")}</div>`;
   $("#mobile").innerHTML =
-    (D.center ? ["find", "stock", "watch", "pool"] : ["home", "pool", "stock", "plan"])
+    (D.workbench ? ["find","stock","paper","trials"] : D.center ? ["find", "stock", "watch", "pool"] : ["home", "pool", "stock", "plan"])
       .map((k) => button("go", icon(k==="find"?"search":k==="watch"?"star":k, 19) + NAV[k], k, S.page === k ? "current" : ""))
       .join("") + button("menu", icon("menu", 19) + "更多");
   if (inCenter()) Center.header();
   $("#notice").hidden = !D.sample;
   $("#notice").textContent = "虚构数据示范 · 本页不含真实证券与实证结果";
   $("#footer").innerHTML =
-    `<span>${icon("shield", 15)} 历史研究与预算试算 · 无实盘交易权限</span><span>${D.sample ? "虚构样本" : S.page === "history" && H ? "历史开发样本 " + dateStamp() : "资料核对 " + clock(D.center && S.page === "stock" && S.id ? AgentPanel.asOf(S.id) : D.center?.observed || D.asOf).slice(0, 10)}　·　A / SHARE ${D.center ? "V1.5" : "V1"}</span>`;
+    `<span>${icon("shield", 15)} 历史研究与预算试算 · 无实盘交易权限</span><span>${D.sample ? "虚构样本" : S.page === "history" && H ? "历史开发样本 " + dateStamp() : "资料核对 " + clock(D.center && S.page === "stock" && S.id ? AgentPanel.asOf(S.id) : D.center?.observed || D.asOf).slice(0, 10)}　·　A / SHARE ${D.workbench ? "V2" : D.center ? "V1.5" : "V1"}</span>`;
 }

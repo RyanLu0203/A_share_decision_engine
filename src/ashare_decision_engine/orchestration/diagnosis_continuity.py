@@ -52,6 +52,7 @@ def reconcile(
     seed: str,
     *,
     network: bool = False,
+    repair: bool = False,
     limit: int = 10,
     count: int = 5,
     watch: str | None = None,
@@ -63,7 +64,14 @@ def reconcile(
     start = datetime.now(UTC)
     first = restore(layout, seed)["center"]["market"]["day"]
     digest, data, run = daily.cycle(
-        layout, seed, network=network, revisit=True, count=count, watch=watch, emit=emit
+        layout,
+        seed,
+        network=network,
+        revisit=True,
+        repair=repair,
+        count=count,
+        watch=watch,
+        emit=emit,
     )
     center = data["center"]
     days = center["market"]["days"]

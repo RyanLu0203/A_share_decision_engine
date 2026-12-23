@@ -128,8 +128,19 @@ def submit(
         opinion = next(
             (x for x in diagnosis_opinions.history(layout, sym) if x["bundle"] == bundle), None
         )
+        workbench = data.get("workbench", {})
+        curve = workbench.get("curve") or {}
         if (
             not opinion
+            or not workbench.get("fresh", False)
+            or curve.get("conflicts")
+            or opinion.get("yieldCheck") != curve.get("sha")
+            or (
+                curve
+                and opinion.get("yieldHistory") != (workbench.get("continuity") or {}).get("sha")
+            )
+            or opinion.get("dossier", {}).get("enterprise")
+            != (workbench.get("enterprise") or {}).get("sha")
             or opinion["sha"] != command["opinion"]
             or (latest and any(latest[k] != opinion[k] for k in ("detail", "context")))
         ):

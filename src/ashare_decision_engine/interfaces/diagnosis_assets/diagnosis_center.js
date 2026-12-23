@@ -48,7 +48,7 @@ const Center = (() => {
           $(".lensHero")?.insertAdjacentHTML(
             "afterend",
             '<div class="lensExpiry">' +
-              tip("本期收盘诊断已归档，请重新启动联网版。", "warn") +
+              tip("本期收盘诊断已归档，正在等待更新。", "warn") +
               "</div>",
           );
       },
@@ -81,7 +81,7 @@ const Center = (() => {
     const i = recent.indexOf(id);
     if (i >= 0) recent.splice(i, 1);
     recent.unshift(id);
-    if (!offline && !stale() && !L.agents?.[id] && !L.checklists?.[id]) CenterNet.load(id, false);
+    if (!offline && !stale() && !D.workbench?.reviews[id] && !L.agents?.[id] && !L.checklists?.[id]) CenterNet.load(id, false);
   }
   function patch(id) {
     if (S.page === "find") {
@@ -128,7 +128,7 @@ const Center = (() => {
     const cases = [...Object.keys(L.agents || {}), ...Object.keys(L.checklists || {})].filter(
       (id) => AgentPanel.evidence(id),
     );
-    const pres = [...new Set([...cases.slice(0, 1), ...examples])].slice(0, 4);
+    const pres = [...new Set([...cases.slice(0, 1), ...(D.workbench ? Object.keys(D.workbench.reviews).sort((a,b)=>D.workbench.reviews[b].dossier.eventCount-D.workbench.reviews[a].dossier.eventCount).slice(0,1) : []), ...examples])].slice(0, 4);
     const rows = t
       .slice(0, displayCount)
       .map((id) => {
@@ -152,6 +152,7 @@ const Center = (() => {
       ${sparkHero(plot)}<div><small>${shortDay(m.days[0])}</small><small>${num(m.complete)} 只完整样本</small><small>${shortDay(m.day)}</small></div></div></section>
       ${stale() ? tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn") : ""}
       ${m.issues.length ? tip("市场评分暂停。" + esc(m.issues.join("。")) + "。", "warn") : ""}
+      ${D.workbench ? Desk.status() : ""}
       ${FocusLists.show(stale())}
       <section class="panel lensWeather">
        ${tile("当日上涨占比", pct(m.dailyUp, 1), num(m.quoted) + " 只有效行情")}
@@ -290,16 +291,17 @@ const Center = (() => {
         <p>${(gate || r).veto.length} 项否决 · ${(gate || r).gaps.length} 项核对限制 · ${(gate || r).waiting.length} 项等待</p>${missing.length ? `<p class="lensShort">评分缺项　${esc(missing.join("、"))}</p>` : ""}</div>
       </div>
        ${!block && L.opinions ? AgentPanel.strip(s.id) : ""}
+      ${D.workbench ? Desk.stock(s.id, block || old) : ""}
       ${progress ? `<div class="lensProgress" role="status" id="netProgress">${progressText(progress)}</div>` : ""}
       ${old ? tip(D.diary ? "该诊断已归档，刷新本页可检查最新收盘数据。" : "该诊断已归档，请重启联网版核对最近交易日。", "warn") : ""}
       ${D.diary?.[0]?.error ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
       ${failure ? tip("下方仅保留上次存档，新的判断已暂停。", "warn") : ""}
       ${!saved && !block && offline && !D.sample ? tip("离线包未包含该股的逐股证据。用本机联网版搜索同一代码，可核对行情、订单资金、融资与公告。", "warn") : ""}
     </section>
-    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", ...(L.opinions ? { agent: "研究判断" } : {}), ...(L.quarterly ? { filing: "季度财报" } : {}), scores: "评分拆解", events: "资金与公告", news: "新闻情绪" }, view.tab)}
+    <div class="lensNav">${seg("lensTab", { overview: "诊断依据", ...(D.workbench ? { enterprise: "企业估值" } : {}), ...(L.opinions ? { agent: "研究判断" } : {}), ...(L.quarterly ? { filing: "季度财报" } : {}), scores: "评分拆解", events: "资金与公告", news: "新闻情绪" }, view.tab)}
       <div class="actions">${button("lensMonthly", "月末财报 " + icon("right", 14), "", "link")}${canPaper ? button("lensTrial", "查看月末试算", "", "btn secondary") : ""}</div>
     </div>
-    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : view.tab === "news" ? Stories.show(s) : view.tab === "agent" ? AgentPanel.show(s.id) : view.tab === "filing" ? Disclosures.filing(s) : Disclosures.finance(s.id) + events()}
+    ${view.tab === "overview" ? overview() : view.tab === "scores" ? scorePanel() : view.tab === "enterprise" && D.workbench ? EquityReview.show(s.id) : view.tab === "news" ? Stories.show(s) : view.tab === "agent" ? (D.workbench ? EquityReview.dossier(s.id) : "") + AgentPanel.show(s.id) : view.tab === "filing" ? Disclosures.filing(s) : Disclosures.finance(s.id) + events()}
     <section class="lensMeta"><span>${L.policy.version}　·　${day(D.date)} 股票池　·　${days.length} 个交易日　·　研究观察</span><div class="actions">${button("lensMethod", "规则与局限", "", "link")}${button("print", "打印当前页", "", "link")}</div></section>`;
   }
   function progressText(p) {
@@ -460,7 +462,7 @@ const Center = (() => {
       ${tip("成长采用营收同比与净利润对称变化的同行分位。三个估值因子沿用年报口径，TTM 与 MRQ 单独展示。" + button("lensMethod", "查看完整公式", "", "link"))}`;
   }
   function events() {
-    const { d, f, r, o } = context();
+    const { d, f, r, o, s } = context();
     if (!d)
       return empty(
         "尚未取得逐股资金和公告",
@@ -485,7 +487,7 @@ const Center = (() => {
          .slice(-5)
          .map(
            (day, i) =>
-             `<tr><td>${shortDay(day)}</td><td>${signed(o.recentChanges[i])}</td><td>${yi(Number(d.bars[day]?.amount_cny))}</td><td>${yi(Number(d.flow[day]?.main_net_cny))}</td></tr>`,
+             `<tr><td>${shortDay(day)}</td><td>${signed(o.recentChanges[i])}</td><td>${yi(Number(d.bars[day]?.amount_cny ?? (D.workbench?.reviews[s.id]?.confirmation?.added?.includes(day) ? L.research[s.id]?.prices?.trades[day]?.amount : undefined)))}</td><td>${yi(Number(d.flow[day]?.main_net_cny))}</td></tr>`,
          )
          .join("")}</tbody></table></div></section>
       <section class="panel">${cardTitle("融资与风险检查", "余额按前一交易日截止，使用固定的三日变化")}
@@ -509,7 +511,7 @@ const Center = (() => {
        ])}
        ${r.gaps.length ? list(r.gaps, "flag") : tip("资金行为在 90 份择时权重中占 20 份。融资和订单净额各占 6 份，量价占 8 份。")}
        </section></div>
-       <section class="panel">${cardTitle("近七个自然日公告", "巨潮资讯 · 仅索引及标题风险词复核，未读取正文", tag("新闻语义不计分"))}
+       <section class="panel">${cardTitle("近七个自然日公告", D.workbench ? "巨潮资讯 · 本表只用索引和标题，已核验原文见研究判断" : "巨潮资讯 · 仅索引及标题风险词复核，未读取正文", tag("新闻语义不计分"))}
        ${d.disclosures?.length ? d.disclosures.map((a) => `<article class="lensEvent"><small>${day(a.day)}</small><b>${esc(a.title)}</b>${a.url?.startsWith("https://static.cninfo.com.cn/finalpage/") ? `<a target="_blank" rel="noopener noreferrer" href="${esc(a.url)}">查看原文 ↗</a>` : ""}</article>`).join("") : tip(d.disclosures === null ? "公告索引未取得，无法确认是否有重大事项。" : D.sample ? "虚构示范，未查询公告。" : "索引查询成功，在可核对窗口内没有返回公告。该结果不能排除其他事件。")}
        <p class="lensLegend">交易情绪参考市场上涨占比、行业扩散和量价配合。公告与新闻情绪不参与双评分。发布日尚未结束时会排除当天的公告。</p></section>`;
   }
@@ -678,7 +680,8 @@ const Center = (() => {
           : Stories.get(s.id)
             ? "PINNED"
             : "NOT_LOADED",
-      viewVersion: "1.5",
+      viewVersion: D.workbench ? "2.0" : "1.5",
+      ...(D.workbench ? {workspace:D.workbench.sha, enterprise:D.workbench.enterprise?.rows[s.id]||null, enterpriseSources:D.workbench.enterprise?.sources||[], enterpriseReceipt:D.workbench.enterprise?.sha||null, yieldCheck:D.workbench.curve||null, continuityReceipt:D.workbench.continuity?.sha||null, evidenceReview:D.workbench.reviews[s.id]||null} : {}),
       receipt: links[s.id]?.receipt || null,
       sample: D.sample,
       actionable: false,

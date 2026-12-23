@@ -1,0 +1,94 @@
+/* Headless contract checks for V2. No real data, credentials or page requests. */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const vm = require("node:vm");
+
+function component(name, globalName, fixture) {
+  const source = readFileSync(
+    join(__dirname, "../../src/ashare_decision_engine/interfaces/diagnosis_assets", name + ".js"),
+    "utf8",
+  );
+  return vm.runInNewContext(source + "\n" + globalName, fixture);
+}
+
+test("daily adjusted axis, price evidence, and raw fallback stay distinct", () => {
+  const day = "2025-01-24";
+  const raw = [["2025-01-23", 12, 13, 10.8, 11], [day,10,10,10,10]];
+  const adj = [["2025-01-23", 11, 12, 9.8, 10],raw[1]];
+  const rec = {
+    day, prices: {adjusted: adj, asOf: day, gaps:{}, trades:{[day]:{shares:500}}, actions:[{day}]},
+    candles: {day:{current:true, bars:raw}},
+    zones:{available:true, support:{level:10,low:9.8,high:10.2,tests:[{day:raw[0][0],confirmed:day,value:10}]}},
+  };
+  const chart = component("swing_chart","SwingChart",{
+    D: {center: {research:{S:rec}}}, S: {id:"S"}, render(){}, day:String, num:String
+  });
+  const src = chart.price(rec);
+  assert.equal(src.bars, adj);
+  assert.equal(src.swing.raw.get(raw[0][0]),11);
+  const levels = chart.levels(src.swing);
+  assert.equal(levels.length,1);
+  const over = chart.overlay(src,adj,levels,i=>i*20,y=>200-y*2,20,205,0,300);
+  assert.match(over,/data-zone="支"/);
+  assert.match(over,/确认于 2025-01-24/);
+  assert.match(over,/data-volume="1"/);
+  assert.match(over,/除权息/);
+  assert.doesNotMatch(over,/undefined|NaN/);
+  assert.equal(chart.levels({z:{available:false,support:rec.zones.support}}).length,0);
+  chart.act("deskBasis","raw");
+  assert.equal(chart.price(rec).bars,raw);
+  chart.act("deskBasis","adjusted");
+  rec.prices.asOf = "2025-01-23";
+  assert.equal(chart.price(rec).bars,raw);
+});
+
+test("evidence binds only to the matching symbol context, state and zero weight", () => {
+  const center = {market:{quoted:1}, research:{S:{sha:"context"}}, details:{S:{sha:"detail"}}, reports:{}};
+  const workbench = {reviews:{},fresh:true};
+  const desk = component("workbench","Desk",{
+    D:{center,workbench,session:true}, num:String,icon:()=>"",go:()=>"",button:(_,k)=>k,
+    Center:{stale:()=>false},AgentPanel:{saved:{S:"receipt"},busy:{}},exists:v=>v!=null,
+  });
+  const result = {baseline:"PAPER",state:"PAPER",newsWeight:0,actionable:false};
+  const review = {context:"context",detail:"detail",result,
+    dossier:{state:"PAPER",newsWeight:0,eventCount:0}, confirmedReport:{state:"PAPER"}};
+  for (const patch of [{context:"other"}, {detail:"other"}, {result:{...result,actionable:true}},
+    {result:{...result,newsWeight:1}}, {dossier:{state:"VETO",newsWeight:0}}, {confirmedReport:{state:"VETO"}}]) {
+    assert.throws(()=>desk.bind("S",{...review,...patch}));
+    assert.equal(center.reports.S,undefined);
+  }
+  desk.bind("S",review);
+  assert.equal(center.reports.S.state,"PAPER");
+  assert.match(desk.status(),/1 只已深查/);
+  assert.match(desk.stock("S",false),/模拟买入/);
+  assert.doesNotMatch(desk.stock("S",true),/模拟买入/);
+  workbench.curve = {conflicts:["2025-01-24"]};
+  assert.doesNotMatch(desk.stock("S",false),/模拟买入/);
+});
+
+test("foreground pulse cannot trigger analysis or send opinions, positions or notes",async()=>{
+  const calls = [], listeners = {};
+  const document = {hidden:true,addEventListener:(k,f)=>{listeners[k]=f}};
+  const online = component("workbench_online","DeskOnline",{
+    D:{session:"fixture",workbench:{sha:"desk"}},document,
+    window:{addEventListener:(k,f)=>{listeners[k]=f}},$$:()=>[],esc:String,
+    clearTimeout(){}, setTimeout(){},
+    fetch:async(path,options)=>{
+      calls.push({path,options});
+      return {ok:true,json:async()=>({workspace:"desk",busy:false})};
+    },
+  });
+  await online.check();
+  assert.equal(calls.length,0);
+  document.hidden=false;
+  const pulse=online.check();
+  await online.check(true);
+  await pulse;
+  assert.equal(calls.length,1);
+  await online.check(true);
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls.map(x=>x.options.headers["X-Repair"]),["0","1"]);
+  assert.ok(calls.every(x=>x.path==="/local/refresh" && x.options.method==="POST" && !x.options.body));
+});

@@ -7,7 +7,7 @@ const Candles = (() => {
   function part(s, id = "day") {
     if (D.sample) return D.focus.examples?.[s.id]?.[id];
     const rec = D.center.research?.[s.id];
-    if (rec) return rec.candles[id];
+    if (rec) return D.workbench && id === "day" ? SwingChart.price(rec) : rec.candles[id];
     // A verified 20-session detail can supply daily OHLC even without the optional archive.
     if (id !== "day") return null;
     const detail = D.center.details[s.id];
@@ -174,7 +174,7 @@ const Candles = (() => {
     return `<div class="kToolbar"><h2>价格走势</h2>${seg("lensChart", choices, mode, "价格周期及走势")}</div>`;
   }
   function panel(s, mode, lines) {
-    const head = header(mode);
+    const head = header(mode) + (D.workbench && mode === "day" ? SwingChart.toggle(s.id) : "");
     if (!labels[mode])
       return (
         head +
@@ -219,7 +219,7 @@ const Candles = (() => {
     const status = !price.current
       ? "末期价格待核 · 已停用标注"
       : mode === "day"
-        ? "未复权 · 元"
+        ? price.swing ? "前复权 · 基准日收盘等于原价" : "未复权 · 元"
         : "末根截至 " + day(price.bars.at(-1)[0]) + " · 当期可能未结束";
     const last = price.attribution.at(-1)?.split("+").map(source).join(" / ");
     return (
@@ -229,8 +229,8 @@ const Candles = (() => {
       ${sizes.length > 1 ? seg("lensZoom", Object.fromEntries(sizes.map((x) => [x, x === n ? "全部" : x + (mode === "month" ? "月" : mode === "day" ? "日" : "年")])), count, "可见 K 线数量") : ""}</div>
       <div class="kRead" id="ohlcRead" aria-live="off"></div>
       <div id="ohlcChart" data-period="${mode}" tabindex="0" role="group" aria-label="${labels[mode]}图，左右方向键逐根查看"></div>
-      ${levelRow(price, mode)}
-      <div class="kFoot">${button("lensSource", esc(last || "行情来源") + " ↗", "", "link")}<span>${num(count)} 根${labels[mode]} · 未复权${price.skipped.length ? " · 隔离 " + price.skipped.length + " 期" : ""}</span></div>
+      ${price.swing ? SwingChart.proof(rec) : levelRow(price, mode)}
+      <div class="kFoot">${button("lensSource", esc(last || "行情来源") + " ↗", "", "link")}<span>${num(count)} 根${labels[mode]} · ${price.swing ? "前复权" : "未复权"}${price.skipped.length ? " · 隔离 " + price.skipped.length + " 期" : ""}</span></div>
       ${!rec && !D.sample ? "<small>仅展示逐股核对中的真实日线。</small>" : ""}`
     );
   }
@@ -250,7 +250,7 @@ const Candles = (() => {
         period,
       ).slice(-n),
     );
-    const lv = levelInfo(src, k).filter((x) => exists(x.value));
+    const lv = src.swing ? SwingChart.levels(src.swing) : levelInfo(src, k).filter((x) => exists(x.value));
     const w = Math.floor(node.clientWidth),
       h = Math.floor(node.clientHeight);
     if (w < 100 || h < 80) return;
@@ -262,18 +262,18 @@ const Candles = (() => {
     );
     const gutter = (compact ? 22 : 35) + priceWidth * 7.3;
     const top = 14,
-      bottom = h - 27,
+      bottom = h - 27 - (src.swing ? 45 : 0),
       right = w - gutter,
       left = 6,
       step = (right - left) / n;
     const min = Math.min(
       ...data.map((b) => b[3]),
-      ...lv.map((x) => x.value),
+      ...lv.map((x) => x.low ?? x.value),
       ...averages.flat().filter(exists),
     );
     const max = Math.max(
       ...data.map((b) => b[2]),
-      ...lv.map((x) => x.value),
+      ...lv.map((x) => x.high ?? x.value),
       ...averages.flat().filter(exists),
     );
     const pad = Math.max(0.012, (max - min) * 0.045);
@@ -360,13 +360,14 @@ const Candles = (() => {
         );
       })
       .join("");
-    node.innerHTML = `<svg role="img" aria-label="${esc(stock.name || stock.id)} ${labels[k]}，${n} 根，红涨绿跌" viewBox="0 0 ${w} ${h}" width="100%" height="100%">${grid}${dates}${candles}${mas}${levels}
+    node.innerHTML = `<svg role="img" aria-label="${esc(stock.name || stock.id)} ${labels[k]}，${n} 根，红涨绿跌" viewBox="0 0 ${w} ${h}" width="100%" height="100%">${grid}${dates}${src.swing ? SwingChart.overlay(src, data, lv, X, Y, step, bottom, left, right) : ""}${candles}${mas}${levels}
       <g id="kCursor" visibility="hidden">${line(0, top, 0, bottom, "#7d91a7", 'stroke-dasharray="3 3"')}<circle r="3.5" fill="#234664" stroke="white"/></g></svg>`;
     const mark = $("#kCursor", node);
     let pos = n - 1;
     function show(i, on = true) {
       pos = Math.min(n - 1, Math.max(0, i));
       const b = data[pos];
+      if (src.swing) SwingChart.read(src, b);
       const cls = b[4] > b[1] ? "up" : b[4] < b[1] ? "down" : "";
       const m = (v, j) =>
         exists(v[pos])

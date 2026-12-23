@@ -69,7 +69,20 @@ def render(data: Row, *, session: str | None = None) -> bytes:
             "diagnosis_agent.js",
             "diagnosis_center.js",
         ]
+        if "workbench" in data:
+            css += "\n" + (root / "workbench.css").read_text(encoding="utf-8")
+            extras.extend(
+                [
+                    "swing_chart.js",
+                    "equity_review.js",
+                    "trial_review.js",
+                    "paper_review.js",
+                    "workbench.js",
+                ]
+            )
         if session is not None:
+            if "workbench" in data:
+                extras.append("workbench_online.js")
             extras.extend(["diagnosis_online.js", "diagnosis_research_online.js"])
         modules[-1:-1] = [(root / name).read_text(encoding="utf-8") for name in extras]
     script = "\n".join(modules)

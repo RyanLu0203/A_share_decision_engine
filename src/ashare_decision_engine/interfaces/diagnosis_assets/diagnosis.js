@@ -1,5 +1,6 @@
 const pages = {
   ...(D.center ? {find: Center.home} : {}),
+  ...(D.workbench ? {paper: PaperReview.page, trials: TrialReview.page, health: Desk.health} : {}),
   home,
   sectors,
   pool,
@@ -34,6 +35,7 @@ function render(scroll = false, focusId = "") {
   $$(".scroll").forEach((el, i) => (el.scrollLeft = scrolls[i] || 0));
   drawCharts();
   if (D.center) Candles.mount();
+  if (D.workbench) Desk.mount();
   if (scroll) window.scrollTo(0, 0);
   else if (window.scrollY !== oldY) window.scrollTo(0, oldY);
   if (field) {
@@ -137,6 +139,7 @@ function updateCapital(input, commit = true) {
   $("#estimates").innerHTML = estimates(scenario());
 }
 function act(a, v) {
+  if (D.workbench && a.startsWith("desk")) return Desk.act(a, v);
   if (D.center && a.startsWith("lens")) return Center.action(a, v);
   switch (a) {
     case "go":

@@ -78,9 +78,37 @@ def bind_for_replay(reports: Path, data: Row, record: Row) -> Row:
     """V1.5 opinions have no secondary financial input, regardless of today's available history."""
     if "dossier" not in record:
         return {k: v for k, v in data.items() if k != "workbench"}
+    from ashare_decision_engine.orchestration import diagnosis_yield_check as yields
+
+    status = None
+    if key := record.get("yieldHistory"):
+        from ashare_decision_engine.orchestration import diagnosis_continuity as continuity
+        from ashare_decision_engine.orchestration import diagnosis_rate_history as rates
+        from ashare_decision_engine.reporting.diagnosis_evidence import read_report
+
+        status = {**read_report(reports, continuity.GROUP, key), "sha": key}
+        if status["current"] != record["bundle"] or status["day"] != record["day"]:
+            raise ValueError("yield history is bound to a different close")
+        rates.verify_checks(
+            reports,
+            status["sessions"],
+            status["until"],
+            status["rateChecks"],
+            datetime.fromisoformat(status["finished"]),
+        )
+    curve = (
+        yields.load(reports, data["center"]["market"], status, record["yieldCheck"])
+        if record.get("yieldCheck")
+        else None
+    )
     sha = record["dossier"]["enterprise"]
     enterprise = diagnosis_enterprise.load(reports, data, sha) if sha else None
     return {
         **data,
-        "workbench": {"enterprise": enterprise, "confirmTurnover": "confirmation" in record},
+        "workbench": {
+            "enterprise": enterprise,
+            "confirmTurnover": "confirmation" in record,
+            "curve": curve,
+            "continuity": status,
+        },
     }

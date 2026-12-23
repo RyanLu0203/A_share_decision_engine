@@ -115,6 +115,23 @@ def _opinion(
             report = inspect_stock(data, stock, projected)
         confirmation = dict(confirmation=log, confirmedReport=report)
     clocks = [center["observed"]]
+    if curve := data.get("workbench", {}).get("curve"):
+        clocks.append(curve["observed"])
+        confirmation["yieldCheck"] = curve["sha"]
+        if status := data["workbench"].get("continuity"):
+            if status["current"] != bundle:
+                raise ValueError("wrong yield history for opinion")
+            confirmation["yieldHistory"] = status["sha"]
+            clocks.append(status["finished"])
+        if curve["conflicts"]:
+            report = {
+                **report,
+                "gaps": report["gaps"] + ["中债和辅助来源的十年期收益率不一致"],
+                "state": report["state"]
+                if report["state"] in {"SPECIAL", "VETO"}
+                else "UNVERIFIED",
+            }
+            confirmation["confirmedReport"] = report
     if detail:
         clocks.append(detail["decision_time"])
     if context:

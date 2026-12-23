@@ -90,6 +90,7 @@ const AgentNet = (() => {
     delete AgentPanel.saved[id];
     delete AgentPanel.errors[id];
     if (c.opinions) delete c.opinions[id];
+    if (D.workbench) delete D.workbench.reviews[id];
     if (c.agents) delete c.agents[id];
   }
   async function call(id, mode, intent = "") {
@@ -180,7 +181,8 @@ const AgentNet = (() => {
         (h.detail || "") !== scope["X-Detail"] ||
         (h.eventReceipt || null) !== (r.model?.sha || null) ||
         h.result.newsWeight !== 0 ||
-        h.result.baseline !== c.reports[id].state ||
+        h.result.baseline !== (D.workbench ? h.confirmedReport?.state : c.reports[id].state) ||
+        (D.workbench && (!h.dossier || h.dossier.newsWeight !== 0 || h.dossier.state !== h.result.state)) ||
         [h, h.result].some((o) =>
           [
             "execution_authorized",
@@ -203,6 +205,7 @@ const AgentNet = (() => {
         throw Error();
       c.opinions ??= {};
       c.agents ??= {};
+      if (D.workbench) Desk.bind(id,h);
       c.opinions[id] = h.result;
       if (c.funding && h.funding === c.funding.sha && h.fundingReview)
         c.funding.rows[id] = h.fundingReview;

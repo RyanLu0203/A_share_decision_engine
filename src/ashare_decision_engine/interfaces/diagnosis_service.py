@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -202,6 +202,7 @@ def create_center(
     port: int,
     network: bool,
     repo: Path | None = None,
+    pulse: Callable[[bool], Row] | None = None,
 ) -> FastAPI:
     if network and data["sample"]:
         raise ValueError("fictional examples cannot be sent to public providers")
@@ -221,13 +222,28 @@ def create_center(
         "Content-Security-Policy": "frame-ancestors 'none'",
     }
 
+    if pulse is not None and "workbench" in data:
+        # The local launcher can discover an existing operator session without
+        # retrieving the HTML, session token, stock selection or personal data.
+        @app.head("/")
+        def version(request: Request) -> Response:
+            if request.headers.get("host") != host:
+                raise HTTPException(403, "local only")
+            return Response(
+                headers={
+                    **headers,
+                    "X-Research-View": data["workbench"]["version"],
+                    "X-Research-Seed": data["workbench"]["seed"],
+                }
+            )
+
     @app.get("/")
     def home(request: Request) -> Response:
         if request.headers.get("host") != host:
             raise HTTPException(403, "local only")
         return Response(content=raw, media_type="text/html", headers=headers)
 
-    def authorize(symbol: str, request: Request) -> None:
+    def check_session(request: Request) -> None:
         h = request.headers
         if (
             not token
@@ -237,6 +253,20 @@ def create_center(
             or h.get("sec-fetch-site", "same-origin") != "same-origin"
         ):
             raise HTTPException(403, "local research session required")
+
+    if pulse is not None:
+
+        @app.post("/local/refresh")
+        def check_update(request: Request) -> Response:
+            check_session(request)
+            return Response(
+                content=canonical_json_bytes(pulse(request.headers.get("x-repair") == "1")),
+                media_type="application/json",
+                headers=headers,
+            )
+
+    def authorize(symbol: str, request: Request) -> None:
+        check_session(request)
         if symbol not in data["center"]["rows"]:
             raise HTTPException(404, "outside this universe")
         if last_cutoff(datetime.now(UTC)) > date.fromisoformat(data["center"]["through"]):

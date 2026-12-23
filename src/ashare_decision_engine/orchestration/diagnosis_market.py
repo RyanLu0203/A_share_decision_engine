@@ -148,6 +148,20 @@ def _note(entry: Row, sha: str) -> Row:
 _RATES = {"chinabond", "us_treasury"}
 
 
+def _from_window(row: Row, day: str) -> Row:
+    return dict(
+        provider=row["provider"],
+        endpoint=row["endpoint"],
+        day=day,
+        started=row["started"],
+        observed=row["observed"],
+        error=None,
+        values=row["values"][day],
+        rateWindow=row["sha"],
+        policy_use_authorized=False,
+    )
+
+
 def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
     """Only use existing official values for the precise requested fixing date."""
     source, day = _keys(failure)
@@ -169,6 +183,19 @@ def _recover_rate(reports: Path, failure: Row, before: datetime) -> Row | None:
                 raise ValueError("invalid cached rate time")
             validate_projection(source, row["values"], date.fromisoformat(day), when)
             candidates[note["sha"]] = (note, row["values"])
+    from ashare_decision_engine.orchestration import diagnosis_rate_history as windows
+
+    for p in sorted((reports / windows.GROUP).glob("*.json")):
+        cached = windows.load(reports, p.stem)
+        if (
+            cached["provider"] != source
+            or day not in cached["values"]
+            or _clock(cached["observed"]) > before
+        ):
+            continue
+        projected = _from_window(cached, day)
+        digest = save_receipt(reports, OBS, projected).stem
+        candidates[digest] = (_note(projected, digest), projected["values"])
     if not candidates:
         return None
     best, fields = max(candidates.values(), key=lambda item: _clock(item[0]["observed"]))
@@ -333,6 +360,14 @@ def load_panel(reports: Path, digest: str) -> Panel:
         begin, observed = _clock(record["started"]), _clock(record["observed"])
         fields = record["values"]
         expected = _note(record, note["sha"])
+        if "rateWindow" in record:
+            from ashare_decision_engine.orchestration import diagnosis_rate_history as windows
+
+            if (
+                record != _from_window(windows.load(reports, record["rateWindow"]), day)
+                or "fallback" not in note
+            ):
+                raise ValueError("unbound official fixing")
         if "fallback" in note:
             _check_failure(reports, note, start, end)
             expected["fallback"] = note["fallback"]

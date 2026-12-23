@@ -10,6 +10,7 @@ from pathlib import Path
 from ashare_decision_engine.data.providers import public_rates
 from ashare_decision_engine.data.research_review import validate_projection
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
+from ashare_decision_engine.orchestration import diagnosis_curve_archive as archive
 from ashare_decision_engine.orchestration.diagnosis_market import _clock
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report, save_receipt
 
@@ -51,6 +52,11 @@ def _read(provider: str, days: list[str]) -> Row:
 def load(reports: Path, sha: str) -> Row:
     record = read_report(reports, GROUP, sha)
     source = record["provider"]
+    if "origin" in record and record != {
+        "version": VERSION,
+        **archive.observation(reports, record["origin"], source),
+    }:
+        raise ValueError("official fixing did not replay from public source")
     days = record["days"]
     beginning = _clock(record["started"])
     if (
@@ -138,6 +144,15 @@ def supplement(
         row = load(reports, path.stem)
         if any(row["provider"] + "@" + s in wanted for s in row["values"]):
             notes.append(row)
+    if network:
+        origins = {n["sha"] for n in notes}
+        for earlier in archive.find(reports, wanted - _agree(notes, wanted).keys()):
+            key = save_receipt(reports, GROUP, {"version": VERSION, **earlier}).stem
+            if key not in origins:
+                row = load(reports, key)
+                emit({"stage": "RECOVERED_FIXING", "source": row})
+                notes.append(row)
+                origins.add(key)
     missing = sorted(wanted - _agree(notes, wanted).keys())
     jobs = [("us_treasury", [k.split("@")[1]]) for k in missing if k.startswith("us_treasury@")]
     cn = [k.split("@")[1] for k in missing if k.startswith("chinabond@")]
