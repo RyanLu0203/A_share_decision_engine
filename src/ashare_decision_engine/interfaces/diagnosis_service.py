@@ -247,7 +247,7 @@ def create_center(
     }
 
     if validation is not None:
-        from ashare_decision_engine.interfaces.validation_render import link
+        from ashare_decision_engine.interfaces.validation_render import EDITION, link
 
         if not token or pulse is None or "workbench" not in data:
             raise ValueError("validation requires the foreground workbench")
@@ -270,7 +270,11 @@ def create_center(
                 headers={
                     **headers,
                     "X-Research-View": data["workbench"]["version"],
-                    **({"X-Research-Validation": "2.1"} if validation else {}),
+                    **(
+                        {"X-Research-Validation": "2.1", "X-Research-Edition": EDITION}
+                        if validation
+                        else {}
+                    ),
                     "X-Research-Seed": data["workbench"]["seed"],
                     "X-Research-Workspace": data["workbench"].get("sha", ""),
                 }

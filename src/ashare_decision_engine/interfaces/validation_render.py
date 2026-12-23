@@ -10,6 +10,8 @@ from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 from ashare_decision_engine.storage._decision_snapshot_io import canonical_json_bytes
 
+EDITION = "B"
+
 
 def render(
     report: Row | None,
@@ -38,7 +40,12 @@ def render(
     )
     digest = base64.b64encode(sha256(js.encode()).digest()).decode()
     payload = dict(
-        report=report, development=development, session=session, live=live, standalone=standalone
+        report=report,
+        development=development,
+        session=session,
+        live=live,
+        standalone=standalone,
+        edition=EDITION,
     )
     data = (
         canonical_json_bytes(payload)
@@ -68,6 +75,6 @@ def link(raw: bytes, href: str = "/validation") -> bytes:
     bar = (
         f'<a href="{href}" id="validationLink" style="display:flex;align-items:center;justify-content:space-between;'
         "gap:10px;background:#e8f5f3;color:#135d58;padding:10px var(--pad);font-size:13px;text-decoration:none;"
-        'border-bottom:1px solid #cde3e1"><b>V2.1　模拟验证与月度复盘</b><span>C 组 / R6　↗</span></a>'
+        f'border-bottom:1px solid #cde3e1"><b>V2.1 {EDITION}　模拟验证与月度复盘</b><span>C 组 / R6　↗</span></a>'
     )
     return raw.replace(anchor, bar.encode() + anchor)

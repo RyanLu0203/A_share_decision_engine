@@ -85,3 +85,52 @@ test("monthly peer audit differentiates no screen from an observed count of zero
   assert.match(text,/<td>0<\/td><\/tr>/);
   assert.doesNotMatch(text,/2026-02-02/);
 });
+
+test("a verified close becomes visible before peer research and the final supplement refreshes once",()=>{
+  assert.equal(evaluate(null,'needsRefresh({receipt:"a"},{receipt:"c",busy:true})'),true);
+  assert.equal(evaluate(null,'needsRefresh({receipt:"a",completed:"1"},{receipt:"a",completed:"2",busy:true})'),false);
+  assert.equal(evaluate(null,'needsRefresh({receipt:"a",completed:"1"},{receipt:"a",completed:"2",busy:false})'),true);
+  assert.equal(evaluate(null,'needsRefresh({receipt:"a",opinions:"1"},{receipt:"a",opinions:"2",busy:false})'),true);
+  assert.equal(evaluate(null,'needsRefresh({receipt:"a",opinions:"2"},{receipt:"a",opinions:"2",busy:false})'),false);
+  assert.match(evaluate(null,'progressText({phase:"PEERS"})'),/信号已登记/);
+  assert.match(evaluate(null,'progressText({phase:"SIGNAL",through:"2025-02-04"})'),/已结算至 2025-02-04/);
+  assert.match(evaluate(null,'progressText({phase:"CLOSE"})'),/现金/);
+});
+
+test("only known display choices survive a reload and report material is not restored from history",()=>{
+  const saved={page:"overview",series:"TECH_NEWS",base:"C",cost:2,slots:8,line:"dd",month:"1995-05",data:"ignored",receipt:"ignored"};
+  const actual=evaluate({months:[{month:"2025-02"}]},'restoreView(saved);state',{saved});
+  assert.equal(actual.month,"2025-02");
+  assert.equal(actual.base,"C");
+  assert.equal(actual.cost,2);
+  assert.equal(actual.series,"TECH_NEWS");
+  assert.equal(actual.line,"dd");
+  assert.equal(actual.receipt,undefined);
+  assert.equal(actual.data,undefined);
+  assert.equal(evaluate(null,'restoreView({page:"overview",base:"<script>"});state.base'),"R6");
+});
+
+
+test("explain each frozen level, missing evidence and reason without creating a new signal",()=>{
+  const cfg={window:120,wing:2,minTouches:2,spacing:5,confirmAtr:.1,radiusAtr:.4,headroomAtr:.5,breakoutRatio:1.25,volumeFloor:1,volumeRisk:1.5,adxFloor:18,amountDays:20,obvDays:10};
+  const t={available:true,price:11,ma20:11.5,ma60:12,plusDI:13,minusDI:23,adx:18,volumeRatio:0.8,obvChange:-50000,
+    resistance:null,support:{low:10.2,high:10.6,hits:2,tests:[{kind:"low",day:"2025-01-02",confirmed:"2025-01-06",value:10.4},{kind:"high",day:"2025-01-15",confirmed:"2025-01-17",value:10.5}]},frozenAt:"2025-01-20"};
+  const data={months:[],protocol:{technical:cfg},signal:{day:"2025-01-21",roster:[{symbol:"A",name:"<b>示例</b>"},{symbol:"B",name:"测试"}],stocks:{A:{eligible:true,technical:t},B:{eligible:false,technical:{available:false}}}}};
+  const output=evaluate(data,"timingNotes(R.signal)");
+  assert.match(output,/收盘低于 20 日线/);
+  assert.match(output,/2025-01-06 确认/);
+  assert.match(output,/2025-01-20 收盘后冻结/);
+  assert.match(output,/缺少完整的复权/);
+  assert.doesNotMatch(output,/<b>示例<\/b>|undefined|NaN/);
+  assert.match(output,/&lt;b&gt;示例/);
+  assert.match(evaluate(data,'timingReason({...R.signal.stocks.A.technical,enter:true,breakout:true},R.protocol.technical)'),/放量突破/);
+  assert.match(evaluate(data,'timingReason({...R.signal.stocks.A.technical,below:true},R.protocol.technical)'),/跌破/);
+});
+
+test("nearby values never look equal when a decision compares them", () => {
+  assert.equal(evaluate(null,"distinctNumber(14.6855,[14.689],4)"),"14.6855");
+  assert.equal(evaluate(null,"distinctNumber(14.689,[14.6855],4)"),"14.6890");
+  assert.equal(evaluate(null,"distinctNumber(.9997,[1])"),"0.9997");
+  assert.equal(evaluate(null,"distinctNumber(18,[18])"),"18.00");
+  assert.equal(evaluate(null,"distinctNumber(null,[18])"),"—");
+});

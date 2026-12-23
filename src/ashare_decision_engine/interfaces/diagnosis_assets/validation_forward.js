@@ -43,6 +43,167 @@ const pairState = {
   CARRY: "延续前期影响",
   OBSERVED: "已观察",
 };
+// Avoid displaying an equality where the unrounded observations fall on different sides.
+function distinctNumber(value, references, digits = 2) {
+  if (!Number.isFinite(value)) return "—";
+  for (let n = digits; n <= 6; n++) {
+    const shown = num(value, n);
+    if (!references.some((ref) => ref !== value && num(ref, n) === shown)) return shown;
+  }
+  return String(value);
+}
+
+function volumeText(z, cfg) {
+  const levels = cfg ? [cfg.volumeFloor, cfg.volumeRisk, cfg.breakoutRatio] : [];
+  return distinctNumber(z.volumeRatio, levels) + " 倍";
+}
+
+function timingReason(z, cfg) {
+  if (!z?.available) return "缺少完整的复权量价证据";
+  if (z.below) return "收盘跌破已确认的支撑区";
+  if (z.exit) return "趋势转弱且放量回落";
+  if (z.enter)
+    return z.breakout ? "放量突破已确认" : z.bounce ? "支撑反弹和量价已确认" : "趋势、量价和上方空间已确认";
+  const reasons = [];
+  if (z.price < z.ma20) reasons.push("收盘低于 20 日线");
+  if (z.ma20 < z.ma60) reasons.push("20 日线低于 60 日线");
+  if (z.plusDI <= z.minusDI) reasons.push("正向 DI 未占优");
+  if (z.volumeRatio < cfg.volumeFloor) reasons.push("量比不足 " + num(cfg.volumeFloor) + " 倍");
+  if (z.obvChange <= 0) reasons.push("OBV 未增加");
+  if (!reasons.length && z.resistance && !z.bounce) reasons.push("上方空间不足且未确认反弹");
+  return reasons.length ? reasons.join("、") : "组合条件尚未满足";
+}
+
+function zoneEvidence(name, level) {
+  if (!level) return "<div><b>" + name + "区</b><p>缺少达到要求的独立拐点，未设定区间。</p></div>";
+  const points = level.tests
+    .map(
+      (t) =>
+        "<li>" +
+        esc(t.day) +
+        (t.kind === "high" ? " 高点 " : " 低点 ") +
+        num(t.value) +
+        " 元<span>" +
+        esc(t.confirmed) +
+        " 确认</span></li>",
+    )
+    .join("");
+  return (
+    "<div><b>" +
+    name +
+    "区　" +
+    num(level.low) +
+    " 至 " +
+    num(level.high) +
+    " 元</b><p>共 " +
+    num(level.hits, 0) +
+    " 个独立拐点</p><ul>" +
+    points +
+    "</ul></div>"
+  );
+}
+
+function timingNotes(signal) {
+  const cfg = R?.protocol?.technical;
+  if (!cfg) return "";
+  const notes = signal.roster
+    .filter((q) => q.symbol)
+    .map((q) => {
+      const data = signal.stocks[q.symbol],
+        z = data.technical;
+      let body = "";
+      if (z.available) {
+        body =
+          '<div class="evidence-numbers">' +
+          [
+            ["收盘 / 元", num(z.price)],
+            [
+              "20 日 / 60 日均线",
+              distinctNumber(z.ma20, [z.price, z.ma60], 4) + " / " + distinctNumber(z.ma60, [z.ma20], 4),
+            ],
+            [
+              "正向 / 负向 DI",
+              distinctNumber(z.plusDI, [z.minusDI]) + " / " + distinctNumber(z.minusDI, [z.plusDI]),
+            ],
+            ["ADX", distinctNumber(z.adx, [cfg.adxFloor])],
+            ["量比", volumeText(z, cfg)],
+            [
+              num(cfg.obvDays, 0) + " 日 OBV 变化",
+              Math.abs(z.obvChange) < 10000
+                ? num(z.obvChange, 0) + " 股"
+                : num(z.obvChange / 10000) + " 万股",
+            ],
+          ]
+            .map(([key, val]) => "<div><span>" + key + "</span><b>" + val + "</b></div>")
+            .join("") +
+          "</div>" +
+          '<div class="evidence-levels">' +
+          zoneEvidence("支撑", z.support) +
+          zoneEvidence("压力", z.resistance) +
+          "</div>" +
+          foot(
+            "区间于 " +
+              esc(z.frozenAt) +
+              " 收盘后冻结，用 " +
+              esc(signal.day) +
+              " 的收盘价检验。量比按当日成交量除以前 " +
+              num(cfg.amountDays, 0) +
+              " 个交易日的均量计算。",
+          );
+      }
+      if (!data.eligible) body += foot("风险或资料检查未通过，本轮不新增模拟仓位。");
+      return (
+        '<details class="timing-evidence"><summary><b>' +
+        esc(q.name) +
+        "</b><span>" +
+        esc(timingReason(z, cfg)) +
+        "</span></summary>" +
+        body +
+        "</details>"
+      );
+    });
+  if (!notes.length) return "";
+  return (
+    '<div class="timing-list"><h3>严格择时依据</h3><p>展开公司查看均线、量价和拐点确认日期。</p>' +
+    notes.join("") +
+    '<details class="timing-evidence"><summary><b>计算口径</b><span>研究规则与限制</span></summary>' +
+    foot(
+      "最多使用 " +
+        num(cfg.window, 0) +
+        " 根复权日 K。拐点左右各需 " +
+        num(cfg.wing, 0) +
+        " 根 K 线确认，至少 " +
+        num(cfg.minTouches, 0) +
+        " 个拐点，间隔至少 " +
+        num(cfg.spacing, 0) +
+        " 个交易日。区间中心取中位数，半宽为前一日 " +
+        num(cfg.radiusAtr, 1) +
+        " 倍 ATR。支撑压力区是历史价格范围，无法保证价格在此反转。",
+    ) +
+    foot(
+      "入场有两条路径。收盘超过压力上沿加 " +
+        num(cfg.confirmAtr, 1) +
+        " 倍 ATR，且量比至少 " +
+        num(cfg.breakoutRatio) +
+        " 倍，可确认放量突破。另一条要求收盘不低于 20 日线，20 日线不低于 60 日线，正向 DI 占优，量比至少 " +
+        num(cfg.volumeFloor, 1) +
+        " 倍且 OBV 上升。同时须满足上方无确认压力、距压力下沿超过 " +
+        num(cfg.headroomAtr, 1) +
+        " 倍 ATR 或已确认支撑反弹之一。两条路径均要求支撑未破。",
+    ) +
+    foot(
+      "退出条件为收盘跌穿支撑下沿减 " +
+        num(cfg.confirmAtr, 1) +
+        " 倍 ATR，或同时满足收盘低于 20 日线、负向 DI 占优、ADX 不低于 " +
+        num(cfg.adxFloor, 0) +
+        "、量比至少 " +
+        num(cfg.volumeRisk, 1) +
+        " 倍且 OBV 下降。能否模拟成交仍取决于风控和下一交易日开盘情况。",
+    ) +
+    "</details></div>"
+  );
+}
+
 function rosterTable() {
   const s = R.signal;
   const body = s.roster.map((q) => {
@@ -56,7 +217,7 @@ function rosterTable() {
       num(t.close / 100),
       pill(riskName[t.state], t.eligible ? "tag" : "tag warn"),
       !z.available ? "缺数" : z.exit ? "退出条件" : z.enter ? pill("已触发") : "等待信号",
-      z.available ? num(z.volumeRatio) + " 倍" : "—",
+      z.available ? volumeText(z, R.protocol?.technical) : "—",
       n ? esc(statusText[n.status] || n.status) : "已结算",
     ];
   });
@@ -73,6 +234,7 @@ function rosterTable() {
       foot(
         "研究账户用于比较历史规则。原诊断的等待、观察状态不会改为可建仓。风险否决在各组生效，证据不足时限制新增。",
       ) +
+      timingNotes(s) +
       next("news", "查看新闻证据"),
     pill(s.day, "tag"),
   );
@@ -128,9 +290,7 @@ function sampleProgress() {
       step(
         !!R.cumulative,
         R.cumulative ? "已结算 " + R.cumulative.days + " 个交易日" : "等待首次结算",
-        R.registered
-          ? "下一交易日 " + (s.nextSession || "待确认") + "，按原始开盘价核算"
-          : "等待新一期信号",
+        R.registered ? "下一交易日 " + (s.nextSession || "待确认") + "，按原始开盘价核算" : "等待新一期信号",
       ) +
       '<div class="line">' +
       next("evidence", "查看凭证") +
@@ -206,11 +366,7 @@ function overview() {
   } else {
     header =
       card("已结算交易日", "0 天", "待下一交易日开盘与收盘", "accent") +
-      card(
-        "基准仓位 · " + state.base,
-        pct(state.base === "C" ? 1 : s.r6.target, 0),
-        "按收盘信号确定的上限",
-      ) +
+      card("基准仓位 · " + state.base, pct(state.base === "C" ? 1 : s.r6.target, 0), "按收盘信号确定的上限") +
       card(
         "严格买点",
         Object.values(s.stocks).filter((r) => r.technical.enter).length + " / " + s.roster.length,
@@ -295,15 +451,7 @@ function monthProgress(m) {
       "截至本月 · 完整月份统计",
       (whole.length
         ? table(
-            [
-              "研究组",
-              "对照组",
-              "可比较月 / 完整月",
-              "收益提高月",
-              "回撤收窄月",
-              "同时改善月",
-              "延续影响月",
-            ],
+            ["研究组", "对照组", "可比较月 / 完整月", "收益提高月", "回撤收窄月", "同时改善月", "延续影响月"],
             totals,
           )
         : "<p>尚无完整月份。月中启动、尚未封存或缺少事前记录的月份单独列示。</p>") +

@@ -15,6 +15,7 @@ from ashare_decision_engine.orchestration import diagnosis_market as market
 from ashare_decision_engine.orchestration import diagnosis_month
 from ashare_decision_engine.orchestration import diagnosis_workspace as ws
 from ashare_decision_engine.reporting import diagnosis_workbench as desk
+from ashare_decision_engine.reporting.diagnosis_batch import within_run
 from ashare_decision_engine.reporting.diagnosis_evidence import Row
 from ashare_decision_engine.storage.layout import LakeLayout
 
@@ -118,6 +119,7 @@ class Workbench:
         self.emit(dict(stage="WORKBENCH", **desk.summary(data)))
         return record, server
 
+    @within_run
     def _refresh(self, manual: bool) -> None:
         try:
             updated = self._acquire(manual)
