@@ -10,7 +10,7 @@ function eventsPage() {
     .map((x) => {
       const caption = `<div class="list">${x.title ? row("同批标题分析 · " + clock(x.title.completed), fmtCounts(x.title.counts)) : ""}${row("研究判断 · " + clock(x.observed), fmtCounts(x.events))}</div>`;
       const body = table(
-        ["观察期", "起算收盘", "到期收盘", "区间变化"],
+        ["观察期", "起算收盘", "到期收盘", "个股变化", "中证 800 全收益", "相差百分点"],
         x.outcomes.map((y) => [
           y.sessions + " 日",
           y.start || "—",
@@ -18,15 +18,22 @@ function eventsPage() {
           y.status === "OBSERVED"
             ? ink(y.change)
             : { PENDING: "未到期", INCOMPLETE: "缺资料", OUTSIDE_WINDOW: "超出窗口" }[y.status] || "—",
+          pct(y.market?.change),
+          pp(y.market?.difference),
         ]),
       );
       return panel(
         esc(x.symbol) + " · 事件跟踪",
         caption +
           body +
-          foot("从判断后首个完整交易日的收盘起算，按公开日涨跌幅连乘。单只股票的走势不能归因于模型。") +
+          foot(
+            "从判断后首个完整交易日的收盘起算，按公开日涨跌幅连乘。同期指数取覆盖同一日期和交易日数的首份 R6 记录，差值仅供了解市场背景。单只股票的走势不能归因于模型。",
+          ) +
           "<details><summary>凭证编号</summary><code>" +
           esc(x.receipt) +
+          [...new Set(x.outcomes.map((y) => y.market?.index).filter(Boolean))]
+            .map((id) => "<br>H00906　" + esc(id))
+            .join("") +
           "</code></details>",
         pill(esc(x.model), "tag"),
       );
@@ -93,7 +100,7 @@ function eventsPage() {
          "。",
      ),
  )}
- <div class="grid">${proof}${panel("如何检验新闻", '<div class="reading"><p><b>先看时间与来源。</b>同一事件按标题和来源去重，排除旧闻和不确定信息。首次研究判断用于记录情绪，不用后来的结论替换。</p><p><b>只检验一条防守规则。</b>近期事件同时具备负向、可能重大、新增披露，并来自公告索引或指定证券媒体时，新闻组暂停该股新增仓位 3 个交易日。到期再用当日证据复核。</p><p><b>区分两种问题。</b>正向与负向的后续表现通过事件配对观察。组合试验只检验延后新增的影响，正向信息不会提高仓位，也不能推翻风险否决。正式新闻权重始终为零。</p></div>')}</div>`;
+ ${proof}<div>${panel("如何检验新闻", '<div class="reading"><p><b>先看时间与来源。</b>同一事件按标题和来源去重，排除旧闻和不确定信息。首次研究判断用于记录情绪，不用后来的结论替换。</p><p><b>只检验一条防守规则。</b>近期事件同时具备负向、可能重大、新增披露，并来自公告索引或指定证券媒体时，新闻组暂停该股新增仓位 3 个交易日。到期再用当日证据复核。</p><p><b>区分两种问题。</b>正向与负向的后续表现通过事件配对观察。组合试验只检验延后新增的影响，正向信息不会提高仓位，也不能推翻风险否决。正式新闻权重始终为零。</p></div>')}</div>`;
 }
 function evidencePage() {
   const s = R.signal,

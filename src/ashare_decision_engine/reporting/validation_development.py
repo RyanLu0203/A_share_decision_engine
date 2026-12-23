@@ -6,10 +6,12 @@ import csv
 import io
 import json
 from collections import defaultdict
+from datetime import date
 from math import isclose, isfinite
 from pathlib import Path
 
-from ashare_decision_engine.backtest.validation_metrics import CAPITAL
+from ashare_decision_engine.backtest.paired_sensitivity import holm
+from ashare_decision_engine.backtest.validation_metrics import CAPITAL, EPS
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, verified
 from ashare_decision_engine.storage._decision_snapshot_io import require_sha256
@@ -69,14 +71,29 @@ def reconcile(data: Row) -> None:
     if paths.keys() != specs:
         raise ValueError("missing historical paths")
     months = [f"{n // 12}-{n % 12 + 1:02d}" for n in range(2014 * 12 + 4, 2024 * 12 + 3)]
+    calendar = [(r["start"], r["through"], r["days"]) for r in paths["C", 5, 1]]
     for spec, rows in paths.items():
         s = summaries[spec]
         prev, worst = CAPITAL, 0.0
-        if [r["month"] for r in rows] != months or sum(r["days"] for r in rows) != s["days"]:
+        if (
+            [r["month"] for r in rows] != months
+            or [(r["start"], r["through"], r["days"]) for r in rows] != calendar
+            or sum(r["days"] for r in rows) != s["days"]
+            or s["days"] != data["sessions"]
+            or s["last_day"] != data["end"]
+            or rows[-1]["through"] != s["last_day"]
+        ):
             raise ValueError("different monthly coverage")
         for row in rows:
             if (
-                not isclose(row["initial"], prev)
+                row["start"][:7] != row["month"]
+                or row["through"][:7] != row["month"]
+                or type(row["days"]) is not int
+                or not 0
+                < row["days"]
+                <= (date.fromisoformat(row["through"]) - date.fromisoformat(row["start"])).days + 1
+                or row["nav"] <= 0
+                or not isclose(row["initial"], prev)
                 or not isclose(prev * (1 + row["net"]), row["nav"])
                 or not -1 <= row["inception_dd"] <= worst
                 or not -1 <= row["drawdown"] <= 0
@@ -93,7 +110,8 @@ def reconcile(data: Row) -> None:
     family = {key(r) for r in data["pairs"]}
     if family != expected or len(data["pairs"]) != len(expected):
         raise ValueError("invalid comparison family")
-    for p in data["pairs"]:
+    corrections = holm([v["p"] if v["p"] is not None else 1.0 for v in data["pairs"]])
+    for p, corrected in zip(data["pairs"], corrections, strict=True):
         name, n, k = key(p)
         base = "C" if name == "R6" else name.split("_")[0]
         a = summaries[name, n, k]
@@ -101,6 +119,9 @@ def reconcile(data: Row) -> None:
         if (
             p["vs"] != base
             or p["months"] != len(months)
+            or p["better_both"] is not (p["annual_delta"] > EPS and p["dd_relief"] > EPS)
+            or ((p["holm_p"] is None) != (p["p"] is None))
+            or (p["p"] is not None and not isclose(p["holm_p"], corrected, abs_tol=1e-12))
             or not isclose(
                 a["annualized_return"] - b["annualized_return"], p["annual_delta"], abs_tol=1e-12
             )
@@ -113,6 +134,9 @@ def reconcile(data: Row) -> None:
             raise ValueError("incomplete historical sensitivity")
         for r in data[tab]:
             nobs = r.get("draws", r.get("count"))
+            name = r["rule"]
+            if r["vs"] != ("C" if name == "R6" else name.split("_")[0]):
+                raise ValueError("mislabeled historical comparator")
             if nobs != (5000 if tab == "bootstrap" else len(months) - r[field] + 1) or not (
                 0
                 <= r["both"]
@@ -133,6 +157,12 @@ def load(root: Path, digest: str, study: str | None) -> Row:
         or manifest["study"] != study
         or manifest["asOf"] != "2024-03-29T15:00:00+08:00"
         or manifest["capital"] != CAPITAL
+        or manifest["start"] != "2014-04-30"
+        or manifest["end"] != "2024-03-29"
+        or manifest["split"] != "2019-05-01"
+        or manifest["sessions"] != 2413
+        or manifest["sampling"]
+        != dict(blockMonths=[3, 6, 12], draws=5000, seed=21012026, windows=[36, 60])
         or manifest["development_only"] is not True
         or manifest["point_in_time_certified"] is not False
         or manifest["news"] != "NO_DATED_NEWS_HISTORY"

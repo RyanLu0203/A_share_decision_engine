@@ -92,3 +92,79 @@ def test_untrusted_archive_and_invalid_set_are_rejected(tmp_path):
     (folder / "manifest.json").write_text("{}")
     with pytest.raises(ValueError, match="checksum"):
         dev.load(tmp_path, sha, "0" * 64)
+
+
+def test_all_legs_must_share_the_calendar_actual_benchmark_and_adjusted_statistics():
+    from itertools import product
+
+    fixture = dict(
+        summary=[], monthly=[], pairs=[], windows=[], bootstrap=[], sessions=2413, end="2024-03-29"
+    )
+    for name, extra, slots, cost in product(
+        ("C", "R6"), ("", "_TECH", "_ENTER", "_EXIT", "_TREND", "_VOLUME", "_ZONES"), (5, 8), (1, 2)
+    ):
+        leg = dict(rule=name + extra, slots=slots, cost=cost)
+        fixture["summary"].append(
+            dict(
+                **leg,
+                days=2413,
+                last_day=fixture["end"],
+                final_nav=dev.CAPITAL,
+                annualized_return=0.0,
+                max_drawdown=0.0,
+            )
+        )
+        for i in range(119):
+            year, m = divmod(4 + i, 12)
+            date = f"{2014 + year}-{m + 1:02d}"
+            fixture["monthly"].append(
+                dict(
+                    **leg,
+                    month=date,
+                    days=20 + int(i < 33),
+                    start=date + "-01",
+                    through=(fixture["end"] if i == 118 else date + "-25"),
+                    initial=dev.CAPITAL,
+                    nav=dev.CAPITAL,
+                    net=0.0,
+                    drawdown=0.0,
+                    inception_dd=0.0,
+                )
+            )
+        if leg["rule"] == "C":
+            continue
+        pair = dict(**leg, vs=name if extra else "C")
+        fixture["pairs"].append(
+            dict(
+                **pair,
+                months=119,
+                annual_delta=0.0,
+                dd_relief=0.0,
+                better_both=False,
+                p=0.7,
+                holm_p=1.0,
+            )
+        )
+        for length in [36, 60]:
+            fixture["windows"].append(
+                dict(**pair, length=length, count=120 - length, higher=0, shallower=0, both=0)
+            )
+        for length in [3, 6, 12]:
+            fixture["bootstrap"].append(
+                dict(**pair, block=length, draws=5000, higher=0, shallower=0, both=0)
+            )
+    dev.reconcile(fixture)
+    for tab, field, value in [
+        ("monthly", "through", "2024-04-20"),
+        ("summary", "annualized_return", 0.05),
+        ("pairs", "holm_p", 0),
+        ("pairs", "better_both", True),
+        ("bootstrap", "vs", "unrelated"),
+        ("windows", "both", 30),
+    ]:
+        row = fixture[tab][-1]
+        old = row[field]
+        row[field] = value
+        with pytest.raises(ValueError):
+            dev.reconcile(fixture)
+        row[field] = old

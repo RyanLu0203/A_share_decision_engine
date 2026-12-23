@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 from pathlib import Path
 
 from ashare_decision_engine.backtest import validation_accounts, validation_review
-from ashare_decision_engine.backtest.validation_plan import PROTOCOL, VERSION
+from ashare_decision_engine.backtest.validation_plan import HORIZONS, PROTOCOL, VERSION
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration.diagnosis_market import load_panel
 from ashare_decision_engine.reporting import diagnosis_agent_audit as audit
@@ -71,6 +72,47 @@ def merge_examples(batches: list[list[Row]]) -> list[Row]:
                     results.append(b)
             by_opinion[opinion] = dict(old, outcomes=results)
     return sorted(by_opinion.values(), key=lambda e: (e["observed"], e["opinion"]), reverse=True)
+
+
+def market_context(examples: list[Row], items: list[Row]) -> list[Row]:
+    """Context only. Use the earliest sealed R6 tape covering the exact case window."""
+    windows: dict[tuple[str, str, int], Row] = {}
+    for item in items:
+        if item["kind"] != "SIGNAL":
+            continue
+        tape = item["data"]["r6"].get("tail", [])
+        if not tape:
+            continue
+        dates = [d for d, _ in tape]
+        if dates != sorted(set(dates)) or dates[-1] != item["data"]["day"]:
+            raise ValueError("misdated index context")
+        for h in HORIZONS:
+            for (start, a), (end, b) in zip(tape[:-h], tape[h:], strict=True):
+                first, last = float(a), float(b)
+                if not 0 < first < 1e8 or not 0 < last < 1e8:
+                    raise ValueError("invalid index mark")
+                windows.setdefault(
+                    (start, end, h),
+                    dict(
+                        series="H00906",
+                        change=last / first - 1,
+                        asOf=item["asOf"],
+                        index=item["inputs"]["index"],
+                    ),
+                )
+
+    def add(outcome: Row) -> Row:
+        if outcome["status"] != "OBSERVED":
+            return outcome
+        window = windows.get((outcome["start"], outcome["end"], outcome["sessions"]))
+        if window is None:
+            return outcome
+        difference = outcome["change"] - window["change"]
+        if not isfinite(difference):
+            raise ValueError("invalid event context")
+        return {**outcome, "market": dict(window, difference=difference)}
+
+    return [dict(example, outcomes=[add(r) for r in example["outcomes"]]) for example in examples]
 
 
 def _closed(items: list[Row], results: list[Row]) -> list[Row]:
@@ -171,7 +213,7 @@ def build(layout: LakeLayout, seed: str, *, save: bool = False, verify: bool = F
         audits.append(report)
         batches.append(event_cases(layout, x, save=save, verify=verify))
     report = audits[-1]
-    cases = merge_examples(batches)
+    cases = market_context(merge_examples(batches), items)
     stats = validation_review.review(trial)
     closes = [r for r in items if r["kind"] == "CLOSE"]
     last = items[-1]

@@ -180,3 +180,35 @@ def test_historical_pair_set_stays_fixed_after_signal_day_and_first_outcome_surv
         assert r["signalDates"] == 2 and r["observed"] == 3 and not r["outsideWindow"]
     with pytest.raises(ValueError, match="unordered"):
         news.paired_history(rows[::-1])
+
+
+def test_case_market_reference_cannot_replace_the_first_series_or_mature_pending_data():
+    from ashare_decision_engine.reporting.validation_report import market_context
+
+    def tape(n, value):
+        return dict(
+            kind="SIGNAL",
+            asOf=day(n),
+            inputs=dict(index=str(n)),
+            data=dict(
+                day=day(n), r6=dict(tail=[[day(k), value if k == 4 else 100] for k in range(n + 1)])
+            ),
+        )
+
+    observed = dict(sessions=3, status="OBSERVED", start=day(1), end=day(4), change=-0.01)
+    pending = dict(sessions=5, status="PENDING")
+    # Equal endpoints with an inconsistent trading-day count cannot be compared.
+    cases = [dict(outcomes=[observed, dict(observed, sessions=5), pending])]
+    result = market_context(cases, [tape(3, 50), dict(kind="CLOSE"), tape(4, 95), tape(5, 105)])
+    a, b, c = result[0]["outcomes"]
+    assert a["market"]["index"] == "4" and a["market"]["series"] == "H00906"
+    assert a["market"]["change"] == pytest.approx(-0.05) and a["market"][
+        "difference"
+    ] == pytest.approx(0.04)
+    assert "market" not in b and c == pending and "market" not in observed
+    with pytest.raises(ValueError, match="mark"):
+        market_context(cases, [tape(4, 0)])
+    row = tape(4, 95)
+    row["data"]["r6"]["tail"].reverse()
+    with pytest.raises(ValueError, match="misdated"):
+        market_context(cases, [row])

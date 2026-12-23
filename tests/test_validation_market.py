@@ -302,3 +302,127 @@ def test_quote_uses_last_20_observations_and_checks_prior(monkeypatch):
         validation_quotes.quote(panel, row, days[-1])
     with pytest.raises(ValueError):
         validation_quotes.quote(panel, row, days[0])
+
+
+def test_build_and_replay_public_evidence_without_models_or_network(tmp_path, monkeypatch):
+    day = DAY.isoformat()
+    days = [(DAY - timedelta(days=i)).isoformat() for i in range(60, -1, -1)]
+    stocks = public()
+    ids = policy.codes(policy.roster(stocks))
+    local = SimpleNamespace(reports=tmp_path)
+    details = {sym: dict(sha="detail" + sym) for sym in ids}
+    contexts = {sym: dict(sha="context" + sym, news=dict(fingerprint=sym, items=[])) for sym in ids}
+    center = dict(
+        panel="P",
+        market=dict(day=day, days=days, score=73),
+        details=details,
+        research=contexts,
+        documents={},
+    )
+    base = dict(
+        sample=False,
+        date="2024-12-31",
+        refs={"monthly-quality": "Q"},
+        stocks=stocks,
+        center=center,
+        workbench=dict(sha="W", seed="S", bundle="B", asOf=AT, fresh=True, newsAudit=dict(sha="A")),
+    )
+    panel = SimpleNamespace(day=day, days=days, digest="P", prices={})
+    spec = dict(panel="P", reviews=["detail"], contexts=["news"], documents=[])
+    observations = []
+    monkeypatch.setattr(freeze, "load_panel", lambda *a: panel)
+    monkeypatch.setattr(freeze.validation_index, "capture", lambda *a: "X")
+    monkeypatch.setattr(
+        freeze.validation_index,
+        "load",
+        lambda *a: dict(sources=[], levels={}, nextSession="2025-01-24"),
+    )
+    monkeypatch.setattr(freeze, "resolve", lambda *a, **kw: dict(target=0.5))
+
+    def extra(layout, data, count, watch, emit, *, repeat):
+        assert count == 0 and repeat == ids
+        return data
+
+    monkeypatch.setattr(freeze.diagnosis_daily, "_enrich", extra)
+    monkeypatch.setattr(freeze.diagnosis_center, "inputs", lambda data: deepcopy(spec))
+    monkeypatch.setattr(freeze.diagnosis_center, "compose", lambda layout, **refs: base)
+    monkeypatch.setattr(freeze.diagnosis_workspace, "_documents", lambda *a: {})
+    monkeypatch.setattr(freeze.diagnosis_orders, "resolve", lambda *a: {ids[0]: "O"})
+    monkeypatch.setattr(freeze.diagnosis_orders, "load", lambda *a: dict(observed=AT))
+    prices = {sym: dict(close=1200, meanAmount=1000, ordinary=True) for sym in ids}
+    monkeypatch.setattr(validation_quotes, "capture", lambda *a: {s: "quotes" for s in ids})
+    monkeypatch.setattr(validation_quotes, "read", lambda *a: ({day: prices}, {}))
+    monkeypatch.setattr(
+        policy, "technical", lambda *a: dict(available=True, enter=False, exit=False)
+    )
+    verdict = dict(state="WAIT", veto=[], gaps=[], waiting=[], newsWeight=0)
+
+    def inspect(layout, data, **kwargs):
+        assert kwargs["model"] is None and kwargs["observed"] == AT
+        return dict(result=verdict, quant=42, comparison=dict(value=75, timing=54))
+
+    monkeypatch.setattr(freeze.diagnosis_opinions, "_opinion", inspect)
+    refs = freeze.acquire(local, base, None, observations.append)
+    assert observations[0]["receipt"] == "X"
+    result = freeze.derive(local, base, refs, None, NOW)
+    assert result["reset"] and result["newsSince"] == days[-3]
+    assert all(s["eligible"] for s in result["stocks"].values())
+    assert result["newsAudit"] == "A" and result["asOf"] == AT
+    with pytest.raises(ValueError, match="mixed"):
+        freeze.derive(local, base, dict(refs, workspace="another"), None, NOW)
+    with pytest.raises(ValueError, match="window"):
+        freeze.derive(local, base, refs, None, policy.deadline("2025-01-24"))
+    with pytest.raises(ValueError, match="monthly"):
+        freeze.derive(local, base, dict(refs, inputs=dict(spec, contexts=[])), None, NOW)
+    with pytest.raises(ValueError, match="lineage"):
+        freeze.register(local, "another", [], base, refs)
+    verdict["newsWeight"] = 0.01
+    with pytest.raises(ValueError, match="non-quantitative"):
+        freeze.derive(local, base, refs, None, NOW)
+    verdict.update(state="UNVERIFIED", newsWeight=0)
+    with pytest.raises(ValueError, match="common"):
+        freeze.derive(local, base, refs, None, NOW)
+    del prices[ids[1]]
+    with pytest.raises(ValueError, match="roster"):
+        freeze.derive(local, base, refs, None, NOW)
+
+
+def test_execution_cache_requires_all_days_in_time_and_exact_panel(tmp_path, monkeypatch):
+    q = validation_quotes
+    syms = ["600001.SH", "600002.SH"]
+    panel = SimpleNamespace(digest="P", day=DAY.isoformat())
+    folder = tmp_path / q.paper_quotes.GROUP
+    folder.mkdir()
+    evidence = {}
+    for key, panel_id, at in [
+        ("old", "old", AT),
+        ("incomplete", "P", AT),
+        ("good", "P", "2025-01-23T19:30:00+08:00"),
+    ]:
+        (folder / (key + ".json")).touch()
+        evidence[key] = dict(panel=panel_id, symbol=syms[0], observed=at, key=key, attempts=[])
+    monkeypatch.setattr(q, "read_report", lambda root, g, k: evidence[k])
+    monkeypatch.setattr(q.paper_quotes, "load", lambda root, p, c, k: evidence[k])
+
+    def quote(p, row, d):
+        if row["key"] == "incomplete" and d == "2025-01-22":
+            raise ValueError("incomplete source")
+        return dict(close=100)
+
+    monkeypatch.setattr(q, "quote", quote)
+    calls = []
+
+    def capture(root, p, sym, emit):
+        calls.append(sym)
+        evidence["new"] = dict(panel="P", symbol=sym, key="new", observed=AT, attempts=[])
+        return "new"
+
+    monkeypatch.setattr(q.paper_quotes, "capture", capture)
+    dates = ["2025-01-22", panel.day]
+    sources = q.capture(tmp_path, panel, syms, dates, lambda ev: None)
+    assert calls == [syms[1]] and sources == dict(zip(syms, ["good", "new"], strict=True))
+    with pytest.raises(ValueError, match="future"):
+        q.read(tmp_path, panel, sources, dates, NOW)
+    bars, proof = q.read(tmp_path, panel, sources, dates, NOW + timedelta(hours=1))
+    assert list(bars) == dates and bars[panel.day][syms[1]]["close"] == 100
+    assert proof[syms[0]]["receipt"] == "good"
