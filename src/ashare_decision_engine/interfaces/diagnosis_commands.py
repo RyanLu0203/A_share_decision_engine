@@ -438,6 +438,7 @@ def update(
     through: str | None = None,
     allow_network: bool = False,
     force: bool = False,
+    repair: bool = False,
     review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
     watch: str | None = None,
 ) -> None:
@@ -452,6 +453,8 @@ def update(
             network=allow_network,
             through=date.fromisoformat(through) if through else None,
             force=force,
+            repair=repair,
+            revisit=through is None,
             count=review_count,
             watch=watch,
             emit=_show,
@@ -520,3 +523,31 @@ def agent_audit(
             raise typer.BadParameter(
                 "supply --panel with --as-of (ISO timestamp and offset), or --receipt"
             )
+
+
+@app.command()
+def continuity(
+    bundle: str,
+    root: Root = None,
+    allow_network: bool = False,
+    limit: Annotated[int, typer.Option(min=0, max=60)] = 10,
+    review_count: Annotated[int, typer.Option(min=0, max=25)] = 5,
+    watch: str | None = None,
+) -> None:
+    """Audit verified sessions. With opt-in, refresh and fill missed closes without calling a model."""
+    from ashare_decision_engine.orchestration.diagnosis_continuity import reconcile
+
+    with _guard():
+        _, layout = _context(root)
+        result = reconcile(
+            layout,
+            bundle,
+            network=allow_network,
+            limit=limit,
+            count=review_count,
+            watch=watch,
+            emit=_show,
+        )
+        _show(result)
+        if result["refreshError"] or result["missing"] or result["through"] != result["until"]:
+            raise typer.Exit(1)

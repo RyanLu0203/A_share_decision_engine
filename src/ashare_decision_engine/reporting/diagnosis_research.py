@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from ashare_decision_engine.features.diagnosis_candles import candles
 from ashare_decision_engine.features.diagnosis_headlines import headlines
+from ashare_decision_engine.features.diagnosis_prices import adjusted
+from ashare_decision_engine.features.diagnosis_zones import evaluate_prices
 from ashare_decision_engine.features.entry_conditions import PERMISSIONS
 from ashare_decision_engine.orchestration.diagnosis_context import GROUP, load_context
 from ashare_decision_engine.reporting.diagnosis_evidence import Row, read_report
@@ -20,6 +22,11 @@ def research(layout: LakeLayout, data: Row, symbol: str, digest: str, detail: Ro
     row = center["rows"][symbol]
     stock = next(s for s in data["stocks"] if s["id"] == symbol)
     news = headlines(receipt, row.get("currentName") or stock["name"] or "", detail)
+    charts = candles(receipt, center["market"], row)
+    facts: Row = {}
+    if "extra" in receipt:
+        prices = adjusted(receipt, charts["day"], center["market"], row, detail)
+        facts.update(prices=prices, zones=evaluate_prices(prices, center["market"]))
     return dict(
         symbol=symbol,
         day=receipt["day"],
@@ -28,7 +35,8 @@ def research(layout: LakeLayout, data: Row, symbol: str, digest: str, detail: Ro
         attempts=receipt["attempts"],
         previews=receipt["previews"],
         news=news,
-        candles=candles(receipt, center["market"], row),
+        candles=charts,
+        **facts,
         **PERMISSIONS,
     )
 

@@ -113,3 +113,34 @@ def fetch_rates(provider: str, symbol: str, trade_date: date) -> dict[str, str]:
     if provider == "us_treasury":
         return _us_treasury(trade_date)
     raise ValueError("unknown public rates provider")
+
+
+def chinabond_window(start: date, end: date) -> dict[str, dict[str, str]]:
+    """One bounded cross-check of dated missing closes. No interpolation or change of issuer."""
+    if not 0 <= (end - start).days <= 150:
+        raise ValueError("unsupported curve period")
+    raw = _download(
+        "chinabond",
+        {
+            "startDate": start.isoformat(),
+            "endDate": end.isoformat(),
+            "gjqx": "0",
+            "locale": "cn_ZH",
+        },
+    )
+    rows = json.loads(raw, object_pairs_hook=_unique_fields)
+    if not isinstance(rows, list) or len(rows) > (end - start).days + 1:
+        raise ValueError("invalid curve list")
+    found: dict[str, dict[str, str]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("qxmc") != "中债国债收益率曲线":
+            raise ValueError("wrong yield series")
+        stamp = row["workTime"]
+        dt = date.fromisoformat(stamp)
+        if stamp != dt.isoformat() or not start <= dt <= end or stamp in found:
+            raise ValueError("duplicate or unrelated trading date")
+        found[stamp] = {
+            "cn_1y_pct": _percent(row.get("oneYear")),
+            "cn_10y_pct": _percent(row.get("tenYear")),
+        }
+    return found

@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime
 from functools import partial
 
 from ashare_decision_engine.data.providers import public_activity, public_quotes
-from ashare_decision_engine.data.quote_review import TIMEOUT_SECONDS
+from ashare_decision_engine.data.quote_review import TIMEOUT_SECONDS, review_quotes
 from ashare_decision_engine.data.research_review import source_groups, validate_projection
 from ashare_decision_engine.orchestration import public_research
 from ashare_decision_engine.orchestration.quote_race import SOURCE_ERRORS, QuoteAttempt, race_quotes
@@ -31,8 +31,13 @@ def _fetch(provider: str, symbol: str, day: date, *, days: tuple[str, ...]) -> d
         return public_activity.fetch_activity(
             _source(symbol), symbol, date.fromisoformat(days[_LAGS[provider]])
         )
-    if provider == "baostock":
-        bars = public_quotes.baostock_window(symbol, days)
+    if provider in ("baostock", "eastmoney"):
+        fetch = (
+            public_quotes.baostock_window
+            if provider == "baostock"
+            else public_quotes.eastmoney_window
+        )
+        bars = fetch(symbol, days)
         return {**bars[days[-1]], "_daily": json.dumps(bars, sort_keys=True)}
     if provider == "eastmoney_flow":
         window = public_activity.flow_window(symbol, days[-5:])
@@ -68,11 +73,14 @@ def _observations(symbol: str, days: tuple[str, ...], supplement: Row) -> Iterat
                 observed=attempt.observed_at.isoformat(),
             )
             continue
-        if attempt.provider in {"baostock", "eastmoney_flow"} and not attempt.error:
+        if (
+            attempt.provider in {"baostock", "eastmoney_flow"}
+            or (attempt.provider == "eastmoney" and "_daily" in attempt.values)
+        ) and not attempt.error:
             values = attempt.values.copy()
             try:
                 window = json.loads(values.pop("_daily"))
-                scope = days if attempt.provider == "baostock" else days[-5:]
+                scope = days[-5:] if attempt.provider == "eastmoney_flow" else days
                 if (
                     not isinstance(window, dict)
                     or not window.keys() <= set(scope)
@@ -83,7 +91,11 @@ def _observations(symbol: str, days: tuple[str, ...], supplement: Row) -> Iterat
                     validate_projection(
                         attempt.provider, fields, date.fromisoformat(day), attempt.started_at
                     )
-                supplement["bars" if attempt.provider == "baostock" else "flow"] = window
+                supplement[
+                    {"baostock": "bars", "eastmoney": "marketBars", "eastmoney_flow": "flow"}[
+                        attempt.provider
+                    ]
+                ] = window
                 attempt = replace(attempt, values=values)
             except (ValueError, TypeError, KeyError, ArithmeticError):
                 attempt = replace(attempt, error="INVALID_VALUES", values={})
@@ -117,6 +129,8 @@ def detail_events(layout: LakeLayout, symbol: str, sessions: list[str]) -> Itera
         elif item["stage"] == "PREVIEW":
             yield item
         else:
+            if "marketBars" in extra:
+                extra["version"] = "diagnosis-detail.v2"
             extra["stock"] = save_research(layout, item)
             digest = save_receipt(layout.reports, EXTRA, extra).stem
             yield {
@@ -128,7 +142,7 @@ def detail_events(layout: LakeLayout, symbol: str, sessions: list[str]) -> Itera
 def load_detail(layout: LakeLayout, digest: str, *, days: list[str], symbol: str) -> Row:
     receipt = read_report(layout.reports, EXTRA, digest)
     if (
-        receipt["version"] != VERSION
+        receipt["version"] != ("diagnosis-detail.v2" if "marketBars" in receipt else VERSION)
         or len(days) != 20
         or days != sorted(set(days))
         or receipt["symbol"] != symbol
@@ -138,7 +152,10 @@ def load_detail(layout: LakeLayout, digest: str, *, days: list[str], symbol: str
     raw = load_research(layout, receipt["stock"])
     if raw["kind"] != "stock" or raw["symbol"] != symbol or raw["trade_date"] != days[-1]:
         raise ValueError("mixed stock observations")
-    for name, source, period in (("flow", "eastmoney_flow", 5), ("bars", "baostock", 20)):
+    windows = [("flow", "eastmoney_flow", 5), ("bars", "baostock", 20)]
+    if "marketBars" in receipt:
+        windows.append(("marketBars", "eastmoney", 20))
+    for name, source, period in windows:
         history = receipt[name]
         obs = next(a for a in raw["attempts"] if a["provider"] == source)
         if (
@@ -194,7 +211,31 @@ def load_detail(layout: LakeLayout, digest: str, *, days: list[str], symbol: str
         "days": days,
         "margin": margins,
         "flow": receipt["flow"],
-        "bars": receipt["bars"],
+        **reconcile_history(receipt),
         "stock": receipt["stock"],
         "sha": digest,
     }
+
+
+def reconcile_history(receipt: Row) -> Row:
+    """Rank each dated bar using the same tolerance as the EOD quote. Keep legacy bytes."""
+    if "marketBars" not in receipt:
+        return {"bars": receipt["bars"]}
+    bars: Row = {}
+    selected: Row = {}
+    disputes: Row = {}
+    for day in receipt["days"]:
+        quotes = {
+            src: receipt[key][day]
+            for src, key in (("eastmoney", "marketBars"), ("baostock", "bars"))
+            if day in receipt[key]
+        }
+        if not quotes:
+            continue
+        result = review_quotes(quotes)
+        if result["conflicts"] or result["missing"]:
+            disputes[day] = sorted(set(result["conflicts"]) | set(result["missing"]))
+            continue
+        selected[day] = {k: v["provider"] for k, v in result["fields"].items()}
+        bars[day] = {k: v["value"] for k, v in result["fields"].items()}
+    return dict(bars=bars, barSources=selected, barConflicts=disputes)

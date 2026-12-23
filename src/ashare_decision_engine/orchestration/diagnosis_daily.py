@@ -145,6 +145,7 @@ def cycle(
     through: date | None = None,
     force: bool = False,
     revisit: bool = False,
+    repair: bool = False,
     count: int = 0,
     watch: str | None = None,
     emit: Notice = lambda _: None,
@@ -179,12 +180,16 @@ def cycle(
         gaps={},
     )
     recheck = False
-    if revisit and not refresh and through is None:
+    if repair and (force or through is not None):
+        raise ValueError("gap repair requires the current window, without a forced rebuild")
+    if (revisit or repair) and not refresh and through is None:
         due = diagnosis_recheck.next_check(
             center, diary.history(layout, seed), original, count, watch
         )
-        if due is not None and start >= due:
+        if due is not None and (repair or start >= due):
             run.update(lateCheck=diagnosis_recheck.VERSION, due=due.isoformat())
+            if repair:
+                run["requestedRepair"] = True
             recheck = refresh = True
     emit({**run, "stage": "PLAN", "refresh": refresh, "network": network})
     if not network:

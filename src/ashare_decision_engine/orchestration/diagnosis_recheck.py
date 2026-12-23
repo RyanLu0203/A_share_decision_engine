@@ -35,8 +35,13 @@ def missing(center: Row, *, late_only: bool = False) -> set[str]:
         close = detail.get("fields", {}).get("close_cny", {})
         if len(set(close.get("support", []))) < RULES["minCloseSources"]:
             gaps.add(f"{symbol}/close")
-        if len(detail.get("bars", {})) < 20:
+        facts = center.get("research", {}).get(symbol, {}).get("prices", {})
+        if len(detail.get("bars", {})) < 20 and not facts.get("amount20"):
             gaps.add(f"{symbol}/amount")
+        if facts.get("provisional"):
+            gaps.add(f"{symbol}/confirmation")
+        if facts and facts.get("coverage", 0) < 61:
+            gaps.add(f"{symbol}/adjustment")
         # Dated financing may be structurally unavailable. It can block a downgrade
         # but shouldn't cause retries every evening by itself.
         if late_only:
@@ -108,6 +113,22 @@ def next_check(
     return None
 
 
+def _strict_gain(before: set[str], after: set[str]) -> bool:
+    """Missing, rounded and confirmed amounts have strictly increasing evidence quality."""
+
+    def loss(gaps: set[str]) -> dict[str, int]:
+        result: dict[str, int] = {}
+        for name in gaps:
+            if name.endswith("/confirmation"):
+                result.setdefault(name.removesuffix("/confirmation") + "/amount", 1)
+            else:
+                result[name] = 2
+        return result
+
+    old, new = loss(before), loss(after)
+    return old != new and all(value <= old.get(k, 0) for k, value in new.items())
+
+
 def improves(old: Row, fresh: Row, run: Row) -> bool:
     """Keep a trace of every attempt. Promote only a strict reduction in missing inputs."""
     before, after = missing(old), missing(fresh)
@@ -134,12 +155,17 @@ def improves(old: Row, fresh: Row, run: Row) -> bool:
         or old["market"]["complete"] > fresh["market"]["complete"]
         or any(fresh["details"].get(k, {}).get("sha") != v for k, v in retained.items())
         or losses
-        or not after < before
+        or not _strict_gain(before, after)
     ):
         return False
     for symbol, row in old.get("research", {}).items():
         current = fresh.get("research", {}).get(symbol)
-        if not current or (row["news"]["items"] and not current["news"]["items"]):
+        if (
+            not current
+            or (row["news"]["items"] and not current["news"]["items"])
+            or row.get("prices", {}).get("coverage", 0)
+            > current.get("prices", {}).get("coverage", 0)
+        ):
             return False
         for period in ("day", "month", "year"):
             if row["candles"][period]["current"] and not current["candles"][period]["current"]:

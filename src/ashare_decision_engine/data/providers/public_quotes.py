@@ -162,3 +162,67 @@ def fetch_quote(provider: str, symbol: str, trade_date: date) -> dict[str, str]:
     if provider == "sina":
         return fetch_sina(symbol, trade_date)
     raise ValueError("unknown public quote provider")
+
+
+def eastmoney_window(symbol: str, days: tuple[str, ...]) -> dict[str, dict[str, str]]:
+    """Same public endpoint as the single-day quote. fqt=0, lots converted to shares."""
+    import json
+
+    import httpx
+
+    from ashare_decision_engine.data.providers.common import unique_json_fields
+    from ashare_decision_engine.data.quote_review import validate_quote
+
+    if not 1 <= len(days) <= 20 or days != tuple(sorted(set(days))):
+        raise ValueError("invalid daily window")
+    check_scope(symbol, date.fromisoformat(days[-1]), datetime.now(UTC))
+    exchange = int(symbol.endswith(".SH"))
+    params = dict(
+        secid=f"{exchange}.{symbol[:6]}",
+        klt="101",
+        fqt="0",
+        fields1="f1,f2,f3,f4,f5,f6",
+        fields2="f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
+        beg=date.fromisoformat(days[0]).strftime("%Y%m%d"),
+        end=days[-1].replace("-", ""),
+    )
+    raw = bytearray()
+    with (
+        httpx.Client(timeout=6, trust_env=False, follow_redirects=False) as client,
+        client.stream("GET", ENDPOINTS["eastmoney"], params=params) as response,
+    ):
+        response.raise_for_status()
+        for part in response.iter_bytes(chunk_size=8192):
+            raw.extend(part)
+            if len(raw) > 65536:
+                raise ValueError("excessive EOD content")
+    payload = json.loads(raw, object_pairs_hook=unique_json_fields)
+    data = payload["data"]
+    if (
+        type(payload["rc"]) is not int
+        or payload["rc"] != 0
+        or data["code"] != symbol[:6]
+        or type(data["market"]) is not int
+        or data["market"] != exchange
+        or not isinstance(data["klines"], list)
+        or not 0 < len(data["klines"]) <= len(days)
+    ):
+        raise ValueError("unbound daily history")
+    out: dict[str, dict[str, str]] = {}
+    fields = ("open", "close", "high", "low", "volume", "amount")
+    previous = ""
+    for raw_line in data["klines"]:
+        dt, *v = raw_line.split(",")
+        if dt not in days or dt <= previous or len(v) != 10:
+            raise ValueError("invalid daily observation")
+        previous = dt
+        row = _values(
+            dict(zip(fields, v[:6], strict=True)),
+            ("open", "high", "low", "close", "volume", "amount"),
+            shares_per_unit=100,
+        )
+        validate_quote("eastmoney", row)
+        out[dt] = row
+    if days[-1] not in out:
+        raise ValueError("latest daily observation unavailable")
+    return out
