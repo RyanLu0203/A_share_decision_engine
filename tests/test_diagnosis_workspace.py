@@ -323,6 +323,7 @@ def test_workbench_discovery_and_foreground_refresh_are_scoped(layout, monkeypat
     ) as client:
         head = client.head("/")
         assert head.status_code == 200 and head.headers["X-Research-View"] == desk.VERSION
+        assert head.headers["X-Research-Presentation"] == "2.2"
         assert head.headers["X-Research-Workspace"] == "ab" * 32
         token = client.get("/").text
         assert head.headers["X-Research-Seed"] == BUNDLE and token not in str(head.headers)

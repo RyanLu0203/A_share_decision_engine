@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.quote_review import check_scope
 
 SOURCE = "baostock_adjustments"
@@ -111,9 +112,7 @@ def fetch(symbol: str, day: date) -> dict[str, str]:
 
     check_scope(symbol, day, datetime.now(UTC))
     code = symbol[-2:].lower() + "." + symbol[:6]
-    if bs.login().error_code != "0":
-        raise ValueError("BaoStock unavailable")
-    try:
+    with session(bs, strict_logout=True):
         events = list(_rows(bs.query_adjust_factor(code, "1990-01-01", day.isoformat()), 1024))
         history = bs.query_history_k_data_plus(
             code,
@@ -124,8 +123,6 @@ def fetch(symbol: str, day: date) -> dict[str, str]:
             adjustflag="3",
         )
         factors, bars = project(code, day, events, _rows(history, LOOKBACK_DAYS + 1))
-    finally:
-        bs.logout()
     return {
         "observations": json.dumps(factors, allow_nan=False),
         "extra": json.dumps(bars, allow_nan=False),

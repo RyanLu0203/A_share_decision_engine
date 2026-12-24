@@ -31,6 +31,12 @@ const Center = (() => {
   const score = (r) =>
     exists(r.score) ? num(r.score, 1) : exists(r.low) ? num(r.low, 1) + "–" + num(r.high, 1) : "—";
   const offline = !D.session;
+  function archivedNotice() {
+    if (D.session && D.workbench)
+      return tip('<span class="deskExpiry" role="status">数据已归档，等待核对最新收盘。</span>', "warn");
+    if (D.session && D.diary) return tip("该诊断已归档，刷新本页可检查最新收盘数据。", "warn");
+    return tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn");
+  }
   function stale() {
     if (D.sample) return false;
     const cutoff = Date.parse(L.through + "T15:30:00+08:00") + 86400000;
@@ -48,7 +54,7 @@ const Center = (() => {
           $(".lensHero")?.insertAdjacentHTML(
             "afterend",
             '<div class="lensExpiry">' +
-              tip("本期收盘诊断已归档，正在等待更新。", "warn") +
+              archivedNotice() +
               "</div>",
           );
       },
@@ -141,19 +147,17 @@ const Center = (() => {
       .join("");
     const tile = (name, val, note) =>
       `<div><small>${name}</small><b>${val}</b><p>${note}</p></div>`;
-    return `<section class="lensHero"><div class="lensQuestion">
+    return `<section class="lensHero researchHero"><div class="lensQuestion">
       <div class="lensStamp">${D.sample ? "虚构样本" : offline ? "离线快照" : "本机查询"}<i></i>${day(m.day)} 收盘</div>
-      <h1>这只股票，值得入场吗？</h1>
-      <p>${sub}</p>
+      <h1>股票研究台 <small class="researchVersion">V2.2</small></h1></div>
       <div id="lensInput"></div>
-      <div class="lensExamples"><span>试一试</span>${pres.map((id) => button("stock", esc(U.byId.get(id).name || id) + (cases.includes(id) ? " · 研究五问" : ""), id, "lensChip")).join("")}</div></div>
-      <div class="lensTape"><div><span>主板样本等权走势</span><small>基期 100</small></div>
-      <strong>${num(plot.at(-1), 2)}</strong> ${signed(medianReturn(), 2)}
-      ${sparkHero(plot)}<div><small>${shortDay(m.days[0])}</small><small>${num(m.complete)} 只完整样本</small><small>${shortDay(m.day)}</small></div></div></section>
-      ${stale() ? tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn") : ""}
+      <div class="boardTape"><div><small>主板样本 · 60 日</small><b>${signed(medianReturn(), 2)}</b></div>${sparkHero(plot)}</div>
+      </section>
+      ${stale() ? archivedNotice() : ""}
       ${m.issues.length ? tip("市场评分暂停。" + esc(m.issues.join("。")) + "。", "warn") : ""}
-      ${D.workbench ? Desk.status() : ""}
       ${FocusLists.show(stale())}
+      ${D.workbench ? Desk.status() : ""}
+      <div class="researchHints"><span>${sub}</span><div>${pres.map((id) => button("stock", esc(U.byId.get(id).name || id) + (cases.includes(id) ? " · 研究五问" : ""), id, "link")).join("")}</div></div>
       <section class="panel lensWeather">
        ${tile("当日上涨占比", pct(m.dailyUp, 1), num(m.quoted) + " 只有效行情")}
        ${tile("20 日均线上方", pct(m.breadth20, 1), "五个交易日前 " + pct(m.priorBreadth, 1))}
@@ -210,7 +214,7 @@ const Center = (() => {
     const { s, r, o, d, t } = context(),
       progress = active[s.id],
       failure = errors[s.id],
-      old = stale();
+      old = stale() || FocusLists.expired();
     if (S.monthly)
       return (
         `<div class="lensMonthly">${button("lensToday", icon("left") + " 返回收盘诊断", "", "link")}<span>以下试算与走势使用 ${day(D.date)} 月末价格，独立于 ${day(market.day)} 的诊断。</span></div>` +
@@ -235,14 +239,10 @@ const Center = (() => {
     const block = progress || failure;
     const disputed =
       d?.conflicts?.close_cny || r.gaps.some((x) => x.includes("收盘价与市场样本不符"));
-    const canPaper =
-      r.state === "PAPER" &&
-      !block &&
-      !old &&
-      s.paper &&
-      (!L.opinions || L.opinions[s.id]?.state === "PAPER");
-    const gate = L.opinions?.[s.id];
     const finalState = FocusLists.effective(s.id);
+    const canPaper = !block && !disputed && !old && s.paper && finalState === "PAPER" && FocusLists.selected("PAPER").includes(s.id);
+    const opinion = L.opinions?.[s.id];
+    const gate = opinion?.baseline === r.state && opinion?.state === finalState ? opinion : null;
     const held = L.opinions && !gate && finalState === "UNVERIFIED";
     const override = gate && gate.state !== r.state && r.state !== "SPECIAL";
     const badge = block
@@ -281,20 +281,24 @@ const Center = (() => {
     <section class="panel lensSummary">
       <div class="lensJudge">
        <div><small>${tag(mode, progress || failure ? "warn" : "blue")}　${saved ? "最新证据 " + esc(clock(AgentPanel.asOf(s.id))) : "当前股票未附逐股回执"}</small>
-       <h2>${block ? mode : (old ? "当时判断 · " : "") + (override ? gate.label : titles[finalState])}</h2><p>${esc(!block && held ? "独立复核尚未完成，暂不列为模拟候选。" : !block && override ? (gate.veto[0] || gate.gaps[0] || gate.waiting[0]) + "。原始量化结论为" + titles[r.state] : first)}</p></div>
+       <h2>${block ? mode : (old ? "当时判断 · " : "") + (override ? gate.label : titles[finalState])}</h2><p>${esc(!block && held ? "独立复核尚未完成，暂不列为模拟候选。" : !block && override ? (gate.veto[0] || gate.gaps[0] || gate.waiting[0] || "复核结论已更新") + "。原始量化结论为" + titles[r.state] : first)}</p></div>
        <div class="lensPrice"><small>${disputed ? "收盘价存在分歧" : "收盘价 · 人民币"}</small><b>${disputed ? "待核" : money(o.close)}</b>${disputed ? "" : signed(o.daily)}</div>
       </div>
+      ${ResearchBoard.brief(r,gate,finalState,block||disputed,held,old||D.sample)}
+      <details class="briefEvidence"><summary>评分明细与独立复核 ${icon("right",13)}</summary>
       <div class="lensScores">
-        ${sbar("投资价值", r.value, r.value.score === null ? "资料不足，保留可计算范围" : r.value.score >= L.policy.minValue ? "达到研究门槛 70 分" : "低于研究门槛 70 分")}
-        ${sbar("入场时机", r.timing, r.timing.known + " / 90 权重可核 · 下界需达 65 分")}
+        ${sbar("投资价值", r.value, r.value.score === null ? "资料不足，保留可计算范围" : r.value.score >= L.policy.minValue ? "达到研究门槛 " + L.policy.minValue + " 分" : "低于研究门槛 " + L.policy.minValue + " 分")}
+        ${sbar("入场时机", r.timing, r.timing.known + " / " + r.timing.total + " 权重可核 · 下界需达 " + L.policy.minTiming + " 分")}
         <div><small>风险检查</small><b class="lensRisk ${r.veto.length ? "bad" : ""}">${block ? "等待核对" : risk}</b>
         <p>${(gate || r).veto.length} 项否决 · ${(gate || r).gaps.length} 项核对限制 · ${(gate || r).waiting.length} 项等待</p>${missing.length ? `<p class="lensShort">评分缺项　${esc(missing.join("、"))}</p>` : ""}</div>
       </div>
        ${!block && L.opinions ? AgentPanel.strip(s.id) : ""}
+      </details>
+      ${ResearchBoard.strip(s,block||disputed)}
       ${D.workbench ? Desk.stock(s.id, block || old) : ""}
       ${progress ? `<div class="lensProgress" role="status" id="netProgress">${progressText(progress)}</div>` : ""}
-      ${old ? tip(D.diary ? "该诊断已归档，刷新本页可检查最新收盘数据。" : "该诊断已归档，请重启联网版核对最近交易日。", "warn") : ""}
-      ${D.diary?.[0]?.error ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
+      ${old ? archivedNotice() : ""}
+      ${D.diary?.[0]?.error && !(old && D.session && D.workbench) ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
       ${failure ? tip("下方仅保留上次存档，新的判断已暂停。", "warn") : ""}
       ${!saved && !block && offline && !D.sample ? tip("离线包未包含该股的逐股证据。用本机联网版搜索同一代码，可核对行情、订单资金、融资与公告。", "warn") : ""}
     </section>
@@ -680,6 +684,7 @@ const Center = (() => {
           : Stories.get(s.id)
             ? "PINNED"
             : "NOT_LOADED",
+      marketHeat: ResearchBoard.exportHeat(s),
       viewVersion: D.workbench ? "2.0" : "1.5",
       ...(D.workbench ? {workspace:D.workbench.sha, enterprise:D.workbench.enterprise?.rows[s.id]||null, enterpriseSources:D.workbench.enterprise?.sources||[], enterpriseReceipt:D.workbench.enterprise?.sha||null, yieldCheck:D.workbench.curve||null, continuityReceipt:D.workbench.continuity?.sha||null, evidenceReview:D.workbench.reviews[s.id]||null} : {}),
       receipt: links[s.id]?.receipt || null,
@@ -699,7 +704,9 @@ const Center = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   function action(a, v) {
-    if (["lensFocusHelp", "lensPage", "lensFilter"].includes(a))
+    if (a === "lensHeat") return ResearchBoard.open(v);
+    if (a === "lensHeatSort") return ResearchBoard.sort(v);
+    if (["lensFocusHelp", "lensPage", "lensFilter", "lensMonthlyMode"].includes(a))
       return FocusLists.action(a, v, stale());
     if (a === "lensBatch") return FocusLists.batch();
     if (a === "lensLevels") return Candles.method(U.byId.get(S.id), view.chart);
@@ -752,8 +759,7 @@ const Center = (() => {
         active[S.id] ||
         errors[S.id] ||
         stale() ||
-        R[S.id].state !== "PAPER" ||
-        (L.opinions && L.opinions[S.id]?.state !== "PAPER")
+        !FocusLists.selected("PAPER").includes(S.id)
       )
         return;
       S.monthly = true;

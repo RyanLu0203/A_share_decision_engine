@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from contextlib import suppress
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.common import source_table
 from ashare_decision_engine.data.quote_review import check_scope
 
@@ -63,22 +63,18 @@ def _baostock(symbol: str, day: str) -> dict[str, str]:
     code = f"{symbol[-2:].lower()}.{symbol[:6]}"
     columns = ("date", "code", "adjustflag", "tradestatus", "volume", *_BAO_FIELDS)
     try:
-        if str(baostock.login().error_code) != "0":
-            raise ValueError("BaoStock login failed")
-        cursor = baostock.query_history_k_data_plus(
-            code=code,
-            fields=",".join(columns),
-            start_date=day,
-            end_date=day,
-            frequency="d",
-            adjustflag="3",
-        )
-        result = source_table(cursor)
+        with session(baostock):
+            cursor = baostock.query_history_k_data_plus(
+                code=code,
+                fields=",".join(columns),
+                start_date=day,
+                end_date=day,
+                frequency="d",
+                adjustflag="3",
+            )
+            result = source_table(cursor)
     except Exception:
         raise ValueError("BaoStock valuation unavailable") from None
-    finally:
-        with suppress(Exception):
-            baostock.logout()
     if result.columns != columns or len(result.rows) != 1:
         raise ValueError("expected one BaoStock valuation row")
     row = result.rows[0]

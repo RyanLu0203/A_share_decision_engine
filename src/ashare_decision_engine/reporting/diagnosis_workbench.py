@@ -40,7 +40,7 @@ from ashare_decision_engine.reporting import (
     diagnosis_trials as trials,
 )
 from ashare_decision_engine.reporting.diagnosis_batch import within_run
-from ashare_decision_engine.reporting.diagnosis_demo import render
+from ashare_decision_engine.reporting.diagnosis_demo import escaped, render, view_payload
 from ashare_decision_engine.reporting.diagnosis_evidence import (
     Row,
     publish,
@@ -54,6 +54,7 @@ from ashare_decision_engine.storage.manifest import sha256_bytes
 
 GROUP = "diagnosis-workbench"
 VERSION = "research-desktop.v2"
+_PRE_HEAT_SHELL = "1fb6f76effe56dca80cb93374865ab80a874c1212134582f221f39e01296b86f"
 
 
 def _history(layout: LakeLayout, record: Row) -> list[Row]:
@@ -237,5 +238,9 @@ def replay(layout: LakeLayout, digest: str) -> Row:
         raise ValueError("research inputs did not replay")
     page = verified(layout.reports / GROUP / (saved["html"] + ".html"), saved["html"])
     if page != render(data):
-        raise ValueError("workspace template or contents changed")
+        # V2.1 omitted the display-only heat series. Its exact shell and its
+        # complete, re-derived data must both match the original receipt.
+        prior = diagnosis_center._template(page, escaped(view_payload(data, include_heat=False)))
+        if prior is None or sha256_bytes(prior) != _PRE_HEAT_SHELL:
+            raise ValueError("workspace template or contents changed")
     return saved

@@ -3,22 +3,11 @@
 .focusBox{padding:0;display:flex;flex-direction:column;overflow:hidden}
 .focusBox>header,.focusBox>footer,.focusPage,.kToolbar,.kLineMeta,.kFoot,.newsLead,.newsPanel>footer{display:flex;align-items:center;justify-content:space-between;gap:9px}
 .focusBox>header{padding:18px 20px 14px;flex-wrap:wrap;min-height:86px}
-.focusBox>header p,.focusBox>footer,.focusPage,.focusRow small,.newsItem p{font-size:12px;color:var(--muted)}
+.focusBox>header p,.focusBox>footer,.focusPage,.newsItem p{font-size:12px;color:var(--muted)}
 .focusBox>header p{margin-top:3px}.focusBox h2 small{margin-left:6px;color:#53677f}
 .focusBox>header .link{font-size:12.5px}.focusBox .seg button{font-size:12px;white-space:nowrap;padding:5px 10px}
-.focusLabels,.focusRow{display:grid;grid-template-columns:25px minmax(94px,1fr) 128px 75px 26px;gap:8px;align-items:center;padding:10px 15px}
-.focusLabels{background:#f6f9fb;border-block:1px solid #edf2f6;font-size:11.5px;color:#5c7186;padding-block:7px}
-.focusLabels span:first-child{grid-column:2}.focusLabels span:nth-child(2){text-align:right}.focusLabels span:last-child{text-align:center}
-.focusRow{border-bottom:1px solid #ebf0f4;cursor:pointer;min-height:65px}
-.focusRow:hover,.focusRow:focus-within{background:#f0faf8}.focusRow>div{min-width:0}
-.focusRow small,.focusRow .stocklink,.focusRow .stocklink strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;line-height:1.55}
-.focusRow small{font-size:11.5px}.focusRank{font-size:12px;letter-spacing:.5px;color:#77889c;text-align:center}
-.focusRow:nth-child(-n+5) .focusRank{color:var(--teal);font-weight:650}
-.focusRow>.tag{justify-self:center;font-size:11.5px}.focusStat{text-align:right}
-.focusStat b{color:#047469;font-size:17px;font-weight:650}.focusDaily .focusStat b{color:#355c91}
 .focusBox>footer{padding:9px 18px;flex-wrap:wrap;margin-top:auto;min-height:47px}
 .focusPage{gap:6px}.focusPage .iconbtn{border:1px solid var(--line);border-radius:6px;width:26px;height:26px}
-.focusEmpty{margin:auto;padding:28px;text-align:center;line-height:1.9}.focusEmpty p{font-size:13px;color:var(--muted)}
 .lensAnalysis{grid-template-columns:minmax(0,2.28fr) minmax(272px,1fr)}
 .lensPlot{min-width:0;display:flex;flex-direction:column;gap:10px;padding:19px 21px 17px}
 .kToolbar,.kLineMeta,.kFoot,.newsLead,.newsPanel>footer{flex-wrap:wrap}
@@ -55,8 +44,6 @@
  [data-page=find] .lensHero{padding:32px clamp(24px,2.6vw,48px)}
 }
 @media(max-width:1240px){
- .focusLabels,.focusRow{grid-template-columns:21px minmax(83px,1fr) 119px 62px 23px;gap:5px;padding-inline:10px}
- .focusRow>.tag{padding:3px 6px;font-size:11px}.focusRow small{font-size:11px}
  .focusBox>header{padding-inline:14px}.focusBox .seg button{padding-inline:7px}
  .kToolbar .seg button{padding-inline:9px}.kRead>div{column-gap:11px}
  .kLevels{column-gap:11px;padding:9px}.kLevels>div{gap:4px}
@@ -64,16 +51,13 @@
 @media(max-width:1050px){
  .lensAnalysis{grid-template-columns:1fr}.lensReasons{min-width:0}
  .lensReasons .lensBullets{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
- .focusGrid{grid-template-columns:1fr}.focusLabels,.focusRow{grid-template-columns:26px minmax(100px,1fr) 136px 82px 30px;gap:9px;padding-inline:18px}
- .focusBox>header{padding-inline:18px}.focusRow small{font-size:12px}
+ .focusGrid{grid-template-columns:1fr}
+ .focusBox>header{padding-inline:18px}
  #ohlcChart{height:260px}
 }
 @media(max-width:680px){
- .focusRow,.focusLabels{grid-template-columns:20px minmax(66px,1fr) 108px 55px 23px;gap:5px;padding:10px 10px}
  .focusBox>header{padding:14px 12px;min-height:auto}.focusBox>footer{padding-inline:11px}
- .focusRow small{font-size:10.5px}.focusRow>.tag{font-size:10.5px;padding:3px 4px}
- .focusRow .stocklink strong{font-size:14px}.focusStat b{font-size:15px}
- .focusRank{font-size:10px}.focusBox h2{font-size:16px}
+ .focusBox h2{font-size:16px}
  .lensPlot{padding:14px 13px;gap:10px}.kToolbar .seg button,.lensNav .seg button{font-size:12px;padding:6px 8px}
  .lensNav .seg{max-width:100%;overflow:auto}.lensNav .seg button{white-space:nowrap}
  .kToolbar h2{font-size:16px}.kRead>div{gap:4px 8px;font-size:11px}.kRead{min-height:63px}
@@ -85,10 +69,7 @@
  .newsPanel .cardtitle{align-items:flex-start;flex-wrap:wrap}.newsCounts>div{padding:5px 9px}.newsCounts{gap:4px}.newsItem{gap:10px}
 }
 @media(max-width:420px){
- .focusStat small span{display:none}
- .focusGrid{min-width:0}.focusBox>header{gap:7px}.focusLabels,.focusRow{grid-template-columns:minmax(82px,1fr) 97px 51px 20px;gap:4px;padding-inline:8px}
- .focusRank{display:none}.focusLabels span:first-child{grid-column:1}.focusRow .fav{width:21px}
- .focusRow small{font-size:10px}.focusStat b{font-size:14px}.focusBox>footer{font-size:11px}
+ .focusGrid{min-width:0}.focusBox>header{gap:7px}.focusBox>footer{font-size:11px}
  .kToolbar .seg button{padding:5px 7px}.kToolbar{gap:6px}.kToolbar h2{font-size:14px}
  .kLevels{gap:6px 12px}.kLevels span{font-size:11px}
 }

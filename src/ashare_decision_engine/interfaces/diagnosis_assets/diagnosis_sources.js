@@ -149,6 +149,8 @@ function exportRows(kind) {
         D.refs["monthly-quality"],
       ]),
     ];
+  } else if (D.center && (kind === "month_all" || kind === "month_priority")) {
+    rows = FocusLists.csv(kind === "month_priority");
   } else if (kind === "sectors") {
     rows = [
       [
@@ -161,12 +163,12 @@ function exportRows(kind) {
         "质量中位数",
         "当日涨跌中位%",
         "月内变动中位%",
+        ...(D.center ? ["热度收盘日", "行业热度", "近五日变化点数", "阶段", "热度有效数", "热度总样本"] : []),
       ],
-      ...M.order(
-        U.sectors.filter((g) => M.norm(g.name + g.id).includes(M.norm(S.sectorQuery))),
-        S.sectorSort,
-        S.sectorDir
-      ).map((g) => [D.date, g.name, g.total, g.ranked, g.c, g.pe, g.quality, g.daily, g.median]),
+      ...filteredSectors().map((g) => [
+        D.date, g.name, g.total, g.ranked, g.c, g.pe, g.quality, g.daily, g.median,
+        ...(D.center ? [D.center.market.day, g.heat, g.heatChange, g.heatPhase, g.heatValid, g.heatTotal] : []),
+      ]),
     ];
   } else if (kind === "plan") {
     const p = scenario();
@@ -332,7 +334,7 @@ function exportRows(kind) {
       ? S.histScreen +
         "_" +
         (S.histScreen === "daily" ? H.context[S.dayIndex].signal_day : H.asOf.slice(0, 10))
-      : D.date) +
+      : D.center && (kind.startsWith("month_") || kind === "sectors") ? D.center.market.day : D.date) +
     ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(src), 1200);

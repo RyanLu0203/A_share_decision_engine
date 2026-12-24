@@ -10,6 +10,7 @@ import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.common import source_table
 from ashare_decision_engine.data.providers.monthly_valuation import (
     ENDPOINTS as MARKET_URLS,
@@ -74,29 +75,23 @@ def _baostock(day: str) -> DisplayRows:
     import baostock as bs
 
     result: DisplayRows = {}
-    with contextlib.redirect_stdout(io.StringIO()):
-        if bs.login().error_code != "0":
-            raise ValueError("name service unavailable")
-        try:
-            cursor = bs.query_all_stock(day=day)
-            table = source_table(cursor)
-            if table.columns != ("code", "tradeStatus", "code_name") or cursor.day != day:
-                raise ValueError("wrong name scope")
-            for row in table.rows:
-                code = str(row["code"])
-                if not re.fullmatch(r"(?:sh|sz|bj)\.[0-9]{6}", code):
-                    raise ValueError("bad name symbol")
-                symbol = f"{code[3:]}.{code[:2].upper()}"
-                if is_monthly_stock(symbol):
-                    if symbol in result or row["tradeStatus"] not in ("0", "1"):
-                        raise ValueError("duplicate or invalid name observation")
-                    result[symbol] = {
-                        "name": _label(row["code_name"]),
-                        "trading": str(row["tradeStatus"]),
-                    }
-        finally:
-            with contextlib.suppress(Exception):
-                bs.logout()
+    with contextlib.redirect_stdout(io.StringIO()), session(bs):
+        cursor = bs.query_all_stock(day=day)
+        table = source_table(cursor)
+        if table.columns != ("code", "tradeStatus", "code_name") or cursor.day != day:
+            raise ValueError("wrong name scope")
+        for row in table.rows:
+            code = str(row["code"])
+            if not re.fullmatch(r"(?:sh|sz|bj)\.[0-9]{6}", code):
+                raise ValueError("bad name symbol")
+            symbol = f"{code[3:]}.{code[:2].upper()}"
+            if is_monthly_stock(symbol):
+                if symbol in result or row["tradeStatus"] not in ("0", "1"):
+                    raise ValueError("duplicate or invalid name observation")
+                result[symbol] = {
+                    "name": _label(row["code_name"]),
+                    "trading": str(row["tradeStatus"]),
+                }
     if not result:
         raise ValueError("missing names")
     return result

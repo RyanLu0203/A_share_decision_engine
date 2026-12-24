@@ -270,6 +270,7 @@ def create_center(
                 headers={
                     **headers,
                     "X-Research-View": data["workbench"]["version"],
+                    "X-Research-Presentation": "2.2",
                     **(
                         {"X-Research-Validation": "2.1", "X-Research-Edition": EDITION}
                         if validation

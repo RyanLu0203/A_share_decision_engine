@@ -123,3 +123,28 @@ test("a rotated workspace is detected without sending the old token or disturbin
     assert.equal(banner.includes("deskReloadBanner"),editing);
   }
 });
+
+test("a public access pause explains last close, blocks repair and clears on recovery",async()=>{
+  const alert={}, detail={}, repair={};
+  let pause={provider:"baostock",retryAfter:"2026-05-06T14:30:00+08:00"};
+  const online=component("workbench_online","DeskOnline",{
+    D:{session:"s",workbench:{sha:"desk"}},document:{hidden:false,addEventListener(){}},
+    S:{page:"find"},window:{addEventListener(){}},
+    $$:s=>s===".deskExpiry"?[alert]:s===".deskLive"?[detail]:[repair],
+    $:()=>null,clock:v=>new Date(Date.parse(v)+8*3600000).toISOString().replace("T"," ").slice(0,19),esc:String,
+    clearTimeout(){},setTimeout(){},
+    fetch:async path=>path==="/"?{ok:true,headers:{get:()=>"desk"}}:
+      {ok:true,json:async()=>({workspace:"desk",busy:false,sourcePause:pause})}
+  });
+  await online.check();
+  assert.match(alert.textContent,/已归档.*BaoStock.*14:30/);
+  assert.match(detail.innerHTML,/BaoStock/);
+  assert.equal(repair.disabled,true);
+  pause={provider:"baostock",error:"ACCESS_STATE_UNAVAILABLE"};
+  await online.check();
+  assert.match(detail.innerHTML,/状态异常/);
+  pause=null;
+  await online.check();
+  assert.doesNotMatch(alert.textContent,/BaoStock/);
+  assert.equal(repair.disabled,false);
+});

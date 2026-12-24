@@ -134,3 +134,14 @@ test("nearby values never look equal when a decision compares them", () => {
   assert.equal(evaluate(null,"distinctNumber(18,[18])"),"18.00");
   assert.equal(evaluate(null,"distinctNumber(null,[18])"),"—");
 });
+
+test("a paused validation cannot suggest a new settlement",()=>{
+  const el = {textContent:JSON.stringify({report:null,session:null})};
+  const context={document:{getElementById:()=>el}};
+  evaluate(null,'displayStatus(null, false, {provider:"baostock",retryAfter:"2026-06-03T09:30:01+08:00"})',context);
+  assert.match(el.innerHTML,/BaoStock.*09:31.*暂不结算/);
+  evaluate(null,'displayStatus(null, false, {provider:"baostock",error:"ACCESS_STATE_UNAVAILABLE"})',context);
+  assert.match(el.innerHTML,/状态异常/);
+  evaluate(null,'displayStatus(null)',context);
+  assert.equal(el.innerHTML,"");
+});

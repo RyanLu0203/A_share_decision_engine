@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from ashare_decision_engine.data.providers import diagnosis_context as charts
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.diagnosis_history import FIELDS, _rows
 from ashare_decision_engine.data.providers.enterprise_statements import ENDPOINT
 from ashare_decision_engine.data.quote_review import check_scope
@@ -47,9 +48,7 @@ def _native(symbol: str, day: date) -> Row:
     start = day - timedelta(days=200)
     events: Row = {}
     quotes: Row = {}
-    if bs.login().error_code != "0":
-        raise ValueError("no session")
-    try:
+    with session(bs, strict_logout=True):
         reader = bs.query_history_k_data_plus(
             code,
             FIELDS + ",isST",
@@ -100,8 +99,6 @@ def _native(symbol: str, day: date) -> Row:
                     day,
                     events,
                 )
-    finally:
-        bs.logout()
     if not quotes:
         raise ValueError("missing opening quotes")
     return dict(quotes=quotes, actions=events)

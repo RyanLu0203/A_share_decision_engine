@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from contextlib import suppress
+from contextlib import nullcontext
 from datetime import date
 from typing import Any, Protocol, cast
 
@@ -16,6 +16,7 @@ from ashare_decision_engine.data.contracts import (
     SourceHeaderEvidence,
 )
 from ashare_decision_engine.data.providers.akshare import CURRENT_IDENTITY_SCOPE
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.common import (
     Clock,
     ProviderError,
@@ -262,13 +263,10 @@ class BaoStockAdapter:
         call: Callable[[BaoStockClient], object],
     ) -> SourceTable:
         client = self._safe_client(dataset)
-        session_open = False
         try:
-            if self._manage_default_session:
-                _login(client)
-                session_open = True
-            payload = call(client)
-            return source_table(payload, declared_columns=declared_columns)
+            with session(client) if self._manage_default_session else nullcontext():
+                payload = call(client)
+                return source_table(payload, declared_columns=declared_columns)
         except SourcePayloadError:
             raise ProviderError(
                 provider=self.name,
@@ -285,9 +283,6 @@ class BaoStockAdapter:
                 category=ProviderErrorCategory.UPSTREAM_FAILURE,
                 message="BaoStock request failed",
             ) from None
-        finally:
-            if session_open:
-                _logout(client)
 
     def _safe_client(self, dataset: DatasetName) -> BaoStockClient:
         try:
@@ -304,22 +299,6 @@ class BaoStockAdapter:
         if self._client is None:
             self._client = self._client_factory()
         return self._client
-
-
-def _login(client: BaoStockClient) -> None:
-    login = getattr(client, "login", None)
-    if not callable(login):
-        raise RuntimeError("BaoStock client has no login function")
-    result = login()
-    if getattr(result, "error_code", None) not in {0, "0"}:
-        raise RuntimeError("BaoStock login failed")
-
-
-def _logout(client: BaoStockClient) -> None:
-    logout = getattr(client, "logout", None)
-    if callable(logout):
-        with suppress(Exception):
-            logout()
 
 
 def _default_client_factory() -> BaoStockClient:

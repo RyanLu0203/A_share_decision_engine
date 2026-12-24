@@ -9,6 +9,7 @@ from threading import Lock, Thread
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from ashare_decision_engine.data.providers import baostock_session
 from ashare_decision_engine.interfaces.diagnosis_service import create_center
 from ashare_decision_engine.interfaces.validation_live import Validation
 from ashare_decision_engine.orchestration import diagnosis_market as market
@@ -157,16 +158,19 @@ class Workbench:
                 )
             ):
                 blocked = False
-            # A failed close is retryable. Never launch a worker just to check the time.
-            if not self.busy and (manual or due(self.record, now)) and not blocked:
+            # A new panel needs both calendars. A manual refresh can't override
+            # a restricted source. Cached pages and single-stock checks stay usable.
+            pause = baostock_session.pause(now)
+            if not self.busy and not pause and (manual or due(self.record, now)) and not blocked:
                 self.busy = True
                 self.failure = None
                 self.activity = {"stage": "PLAN"}
                 Thread(target=self._refresh, args=(manual,), daemon=True).start()
-            if self.validation and not self.busy and not due(self.record, now):
+            if self.validation and not pause and not self.busy and not due(self.record, now):
                 self.validation.check(self.record)
             return dict(
                 **({"validation": self.validation.status()} if self.validation else {}),
+                **({"sourcePause": pause} if pause else {}),
                 workspace=self.record["sha"],
                 day=self.record["day"],
                 busy=self.busy,

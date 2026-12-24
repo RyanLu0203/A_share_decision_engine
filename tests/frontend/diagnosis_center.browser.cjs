@@ -58,6 +58,47 @@ async function exercise(browser, file) {
   await fits();
   await find("#shortlists").waitFor();
   assert.equal(await find(".focusBox").count(), 2);
+  const ids = async () => find(".researchMonth [data-stock]").evaluateAll((rows) =>
+    rows.map((r) => r.dataset.stock)
+  );
+  const month = await page.evaluate(() => ({
+    priority: FocusLists.priority().map((item) => item.symbol),
+    all: D.focus.monthly.map((item) => item.symbol),
+    size: D.focus.batch,
+  }));
+  const first = month.priority.length ? month.priority : month.all;
+  assert.deepEqual(await ids(), first.slice(0, month.size));
+  if (first.length) {
+    const csv = page.waitForEvent("download");
+    await find(".researchMonth [data-action=export]").click();
+    const data = fs.readFileSync(await (await csv).path(), "utf8").split("\r\n");
+    assert.equal(data.length, first.length + 1);
+    assert.match(data[0], /原月榜名次/);
+    assert.ok(data[1].includes(first[0]) && data[1].includes(day));
+  }
+  if (await find('[data-action=lensMonthlyMode][data-v=all]').count()) {
+    await click("lensMonthlyMode", "all");
+    assert.deepEqual(await ids(), month.all.slice(0, month.size));
+    if (month.all.length > month.size) {
+      await click("lensPage", "month+");
+      assert.deepEqual(await ids(), month.all.slice(month.size, 2 * month.size));
+    }
+    await click("lensMonthlyMode", "short");
+    assert.deepEqual(await ids(), month.priority.slice(0, month.size));
+  }
+  for (const sort of ["down", "level", "change"]) {
+    await click("lensHeatSort", sort);
+    assert.equal(await find('#heatRank [aria-pressed=true]').getAttribute("data-v"), sort);
+    if (await find("#heatRank .heatRow").count()) {
+      await click("lensHeat");
+      await find("#detail[open] .heatSheet").waitFor();
+      assert.equal(await find("#detail .heatPath").count(), 1);
+      await find("#detail .heatMethod summary").click();
+      assert.match(await find("#detail").innerText(), /不计入选股评分/);
+      await click("close", "", "#detail");
+    }
+    await fits();
+  }
   await click("lensFilter", "WAIT");
   await fits();
   await click("lensFilter", "PAPER");
@@ -72,6 +113,16 @@ async function exercise(browser, file) {
   await click("lensSubmit");
   assert.match(await find(".lensHead").innerText(), new RegExp(symbol));
   await click("star", symbol);
+  assert.equal(await find(".briefCard").count(), 3);
+  assert.match(await find(".briefCard").allTextContents().then((text) => text.join("")), /入场时机.*投资价值.*风险检查/s);
+  assert.equal(await find(".briefEvidence[open]").count(), 0);
+  await find(".briefEvidence summary").first().click();
+  assert.equal(await find(".briefEvidence[open] .lensScores").count(), 1);
+  await find(".briefEvidence summary").first().click();
+  await find(".moodOpen").click();
+  assert.equal(await find(".moodFigures article").count(), 2);
+  await fits();
+  await find(".moodOpen").click();
   assert.equal(await find(".lensDimensions button").count(), 7);
   for (const period of ["day", "month", "year"]) {
     await click("lensChart", period);
@@ -150,6 +201,11 @@ async function exercise(browser, file) {
   assert.equal(out.analysis.historical_signal_authorized, false);
   assert.equal(out.analysis.policy_use_authorized, false);
   assert.equal(out.policy.newsWeight, 0);
+  if (out.marketHeat.status === "OBSERVED") {
+    assert.equal(out.marketHeat.through, day);
+    assert.equal(out.marketHeat.execution_authorized, false);
+    assert.ok(!("stocks" in out.marketHeat || "sectors" in out.marketHeat));
+  }
   if (ready) assert.equal(out.detail.symbol, symbol);
   if (out.opinion) {
     assert.equal(out.opinion.answers.length, 5);
@@ -158,6 +214,19 @@ async function exercise(browser, file) {
   await click("lensMonthly");
   await find(".lensMonthly").waitFor();
   await click("lensToday");
+  await click("go", "sectors", "#side");
+  await click("sectorSort", "heat");
+  if (await find(".heatLink").count()) {
+    await find(".heatLink").first().click();
+    await find("#detail[open]").waitFor();
+    await click("close", "", "#detail");
+  }
+  await click("sectorSort", "heatChange");
+  const sectorsCsv = page.waitForEvent("download");
+  await click("export", "sectors");
+  const exportText = fs.readFileSync(await (await sectorsCsv).path(), "utf8");
+  assert.match(exportText, /热度收盘日/);
+  assert.ok(exportText.includes(day));
   await click("go", "find", "#side");
   await click("lensScope", "watch");
   assert.equal(await find(".lensList [data-stock]").count(), 1);

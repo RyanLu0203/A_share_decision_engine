@@ -39,9 +39,10 @@ ASSETS = (
 )
 
 
-def view_payload(data: Row) -> Row:
+def view_payload(data: Row, *, include_heat: bool = True) -> Row:
     """The escaped V1.3+ view payload, also needed to verify earlier offline HTML."""
     from ashare_decision_engine.features.diagnosis_focus import focus
+    from ashare_decision_engine.features.market_heat import market_heat
 
     data = {**data, "focus": focus(data)}
     if data["sample"]:
@@ -49,6 +50,8 @@ def view_payload(data: Row) -> Row:
 
         data["focus"]["examples"] = example_charts(data)
         data = illustrate(data)
+    if include_heat:
+        data["marketHeat"] = market_heat(data)
     return data
 
 
@@ -63,9 +66,15 @@ def page_parts(data: Row, *, session: str | None = None) -> tuple[bytes, Row]:
         data = {**data, "session": session}
     if "center" in data:
         data = view_payload(data)
-        for name in ("diagnosis_center.css", "diagnosis_research.css", "diagnosis_agent.css"):
+        for name in (
+            "diagnosis_center.css",
+            "diagnosis_research.css",
+            "diagnosis_agent.css",
+            "research_board.css",
+        ):
             css += "\n" + (root / name).read_text(encoding="utf-8")
         extras = [
+            "research_board.js",
             "diagnosis_focus.js",
             "diagnosis_levels.js",
             "diagnosis_candles.js",

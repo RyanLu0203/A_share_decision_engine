@@ -116,24 +116,25 @@ function paging(n, page, size, act) {
 function sortHead(act, k, label, cur, dir) {
   return `<th>${button(act, esc(label) + `<span class="sortsign">${cur === k ? (dir < 0 ? "↓" : "↑") : "⇅"}</span>`, k, cur === k ? "sorted" : "")}</th>`;
 }
+function filteredSectors() {
+  const groups = U.sectors.filter((g) => M.norm(g.name + g.id).includes(M.norm(S.sectorQuery)));
+  return M.order(D.center ? ResearchBoard.industryRows(groups) : groups, S.sectorSort, S.sectorDir);
+}
 function sectors() {
-  const groups = M.order(
-    U.sectors.filter((g) => M.norm(g.name + g.id).includes(M.norm(S.sectorQuery))),
-    S.sectorSort,
-    S.sectorDir
-  );
+  const groups = filteredSectors();
   const size = 14,
     start = (S.sectorPage - 1) * size;
   return (
     heading(
       "行业观察",
-      "按月末行业归属比较估值、财务质量与价格表现，点击行业进入该行业全量股票。",
+      D.center ? `热度和近 5 日变化截至 ${day(D.center.market.day)} 收盘。其余列为 ${day(D.date)} 的月末快照。点击热度查看依据。` : "按月末行业归属比较估值、财务质量与价格表现，点击行业进入该行业全量股票。",
       button("export", icon("download") + " 导出行业", "sectors")
     ) +
     `<section class="panel flush"><div class="tools">${fieldSearch("sectorQuery", "按行业名称或代码搜索", S.sectorQuery)}
     <span class="muted">${groups.length} 个行业　·　${day(D.date)}</span></div>
     <div class="scroll"><table><thead><tr>${[
       ["name", "行业"],
+      ...(D.center ? [["heat", "行业热度"], ["heatChange", "5 日变化"]] : []),
       ["total", "样本"],
       ["ranked", "可比"],
       ["c", "C 条件"],
@@ -149,6 +150,7 @@ function sectors() {
       .slice(start, start + size)
       .map(
         (g) => `<tr><td>${button("sector", esc(g.name), g.id, "groupname")}<small>${esc(g.id)}</small></td>
+    ${D.center ? `<td>${ResearchBoard.groupLink(g.id)}</td><td>${exists(g.heatChange) ? (g.heatChange > 0 ? "+" : "") + num(g.heatChange, 1) + " 点" : "—"}</td>` : ""}
     <td>${g.total}</td><td>${g.ranked}</td><td><b>${g.c}</b></td><td>${pct(g.share, 1)}</td>
     <td>${num(g.pe, 1)}</td><td>${num(g.quality, 1)}</td><td>${signed(g.daily)}</td><td>${signed(g.median)}</td><td>${g.best ? stockLink(g.best, true) : "—"}</td></tr>`
       )
