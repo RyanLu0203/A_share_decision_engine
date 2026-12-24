@@ -10,13 +10,20 @@ const DeskOnline=(()=>{
   }
   function paint(){
     const boundary=progress?.nextCheck||D.workbench.nextCheck;
+    const pause=progress?.sourcePause;
+    const retry=Date.parse(pause?.retryAfter);
+    const waiting=Number.isFinite(retry)?"BaoStock 访问受限，最早 "+clock(new Date(Math.ceil(retry/60000)*60000).toISOString()).slice(5,16)+" 再核验。":"BaoStock 访问状态异常，暂缓更新。";
     const state=stopped?"新归档可用，当前查看的是上一版":progress?.busy?"正在核对最新公开数据，保留上次有效快照":
-      progress?.failure?"本轮未通过核验，已保留上次数据":notice|| (boundary?"下次核验 "+clock(boundary).slice(5,16)+" · 页面打开时检查":"前台按收盘检查更新");
+      pause?waiting:progress?.failure?"本轮未通过核验，已保留上次数据":notice|| (boundary?"下次核验 "+clock(boundary).slice(5,16)+" · 页面打开时检查":"前台按收盘检查更新");
     const extra=progress?.busy?[progress.activity?.provider,progress.activity?.symbol].filter(Boolean).join("　"):"";
+    $$(".deskExpiry").forEach(el=>{
+      const note=D.diary?.[0]?.error?"上次更新未通过核验，详见数据来源。":"等待核对最新收盘。";
+      el.textContent="收盘数据已归档。"+(stopped||pause||progress?.busy||progress?.failure?state:note);
+    });
     $$(".deskLive").forEach(el=>{
       el.innerHTML=esc(state)+"　"+esc(extra)+(stopped?button("deskReload","载入新版","","link"):"");
     });
-    $$('[data-action="deskRefresh"]').forEach(el=>{el.disabled=stopped||active||!!progress?.busy;});
+    $$('[data-action="deskRefresh"]').forEach(el=>{el.disabled=stopped||active||!!progress?.busy||!!pause;});
     if(stopped&&!$("#deskReloadBanner")) $("#content").insertAdjacentHTML("afterbegin",`<div class="deskStatus" id="deskReloadBanner">有更新可用，当前数据已归档。 ${button("deskReload","载入最新数据","","link")}</div>`);
   }
   async function check(manual=false){

@@ -175,7 +175,14 @@ function reloadReview() {
   history.replaceState({ view: { ...state } }, "", location.href);
   location.reload();
 }
-function displayStatus(status, failure = false) {
+function displayStatus(status, failure = false, pause = null) {
+  const updates = $("updates");
+  if (pause?.provider === "baostock") {
+    const time = Date.parse(pause.retryAfter);
+    const when = Number.isFinite(time) ? "访问受限，最早 " + clock(Math.ceil(time / 60000) * 60000) + " 再核验" : "访问状态异常";
+    updates.innerHTML = `<div class="notice warn">BaoStock ${esc(when)}。未核验的收盘暂不结算。</div>`;
+    return;
+  }
   $("updates").innerHTML = "";
   const warning = status?.error || failure || ["BLOCKED", "PARTIAL"].includes(R?.latestRun?.status);
   if (warning)
@@ -286,7 +293,7 @@ async function refresh() {
     }
     short = !!(p.busy || v?.busy);
     if (short) $("updates").innerHTML = '<div class="notice">' + esc(progressText(v)) + "</div>";
-    else displayStatus(v, !!p.failure);
+    else displayStatus(v, !!p.failure, p.sourcePause);
   } catch {
     $("updates").innerHTML = '<div class="notice warn">暂时无法连接本机工作台，仍可查看已载入的资料。</div>';
   } finally {

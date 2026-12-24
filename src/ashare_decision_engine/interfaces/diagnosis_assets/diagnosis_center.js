@@ -31,6 +31,12 @@ const Center = (() => {
   const score = (r) =>
     exists(r.score) ? num(r.score, 1) : exists(r.low) ? num(r.low, 1) + "–" + num(r.high, 1) : "—";
   const offline = !D.session;
+  function archivedNotice() {
+    if (D.session && D.workbench)
+      return tip('<span class="deskExpiry" role="status">数据已归档，等待核对最新收盘。</span>', "warn");
+    if (D.session && D.diary) return tip("该诊断已归档，刷新本页可检查最新收盘数据。", "warn");
+    return tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn");
+  }
   function stale() {
     if (D.sample) return false;
     const cutoff = Date.parse(L.through + "T15:30:00+08:00") + 86400000;
@@ -48,7 +54,7 @@ const Center = (() => {
           $(".lensHero")?.insertAdjacentHTML(
             "afterend",
             '<div class="lensExpiry">' +
-              tip("本期收盘诊断已归档，正在等待更新。", "warn") +
+              archivedNotice() +
               "</div>",
           );
       },
@@ -147,7 +153,7 @@ const Center = (() => {
       <div id="lensInput"></div>
       <div class="boardTape"><div><small>主板样本 · 60 日</small><b>${signed(medianReturn(), 2)}</b></div>${sparkHero(plot)}</div>
       </section>
-      ${stale() ? tip("这是已归档的收盘诊断。请重新启动联网版核对最近交易日。", "warn") : ""}
+      ${stale() ? archivedNotice() : ""}
       ${m.issues.length ? tip("市场评分暂停。" + esc(m.issues.join("。")) + "。", "warn") : ""}
       ${FocusLists.show(stale())}
       ${D.workbench ? Desk.status() : ""}
@@ -291,8 +297,8 @@ const Center = (() => {
       ${ResearchBoard.strip(s,block||disputed)}
       ${D.workbench ? Desk.stock(s.id, block || old) : ""}
       ${progress ? `<div class="lensProgress" role="status" id="netProgress">${progressText(progress)}</div>` : ""}
-      ${old ? tip(D.diary ? "该诊断已归档，刷新本页可检查最新收盘数据。" : "该诊断已归档，请重启联网版核对最近交易日。", "warn") : ""}
-      ${D.diary?.[0]?.error ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
+      ${old ? archivedNotice() : ""}
+      ${D.diary?.[0]?.error && !(old && D.session && D.workbench) ? tip("最近一次更新未通过校验，仍显示上次有效的归档。详见查来源。", "warn") : ""}
       ${failure ? tip("下方仅保留上次存档，新的判断已暂停。", "warn") : ""}
       ${!saved && !block && offline && !D.sample ? tip("离线包未包含该股的逐股证据。用本机联网版搜索同一代码，可核对行情、订单资金、融资与公告。", "warn") : ""}
     </section>

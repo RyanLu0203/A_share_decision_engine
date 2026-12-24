@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import re
-from contextlib import suppress
 from datetime import UTC, date, datetime
 
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.common import source_table
 from ashare_decision_engine.data.quote_review import check_eod, is_monthly_stock
 
@@ -123,12 +123,7 @@ def fetch_industry(provider: str, symbol: str, trade_date: date) -> dict[str, st
     import baostock as bs
 
     try:
-        if bs.login().error_code != "0":
-            raise ValueError("industry login failed")
-        try:
+        with session(bs):
             return _project(bs.query_stock_industry(date=trade_date.isoformat()), trade_date)
-        finally:
-            with suppress(Exception):
-                bs.logout()
     except Exception:
         raise ValueError("BaoStock industry snapshot unavailable") from None

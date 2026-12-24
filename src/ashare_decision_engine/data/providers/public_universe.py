@@ -6,11 +6,11 @@ import calendar
 import json
 import re
 from collections.abc import Iterable, Mapping
-from contextlib import suppress
 from datetime import date, datetime
 from time import monotonic
 from zoneinfo import ZoneInfo
 
+from ashare_decision_engine.data.providers.baostock_session import session
 from ashare_decision_engine.data.providers.common import source_table
 
 _MONTH_URL = "https://www.szse.cn/api/report/exchange/onepersistenthour/monthList"
@@ -110,9 +110,7 @@ def _baostock(days: tuple[str, ...], *, market: bool) -> dict[str, str]:
     import baostock as bs
 
     try:
-        if bs.login().error_code != "0":
-            raise ValueError("BaoStock login failed")
-        try:
+        with session(bs):
             cursor = bs.query_trade_dates(start_date=days[0], end_date=days[-1])
             table = source_table(cursor)
             if table.columns != ("calendar_date", "is_trading_day"):
@@ -125,9 +123,6 @@ def _baostock(days: tuple[str, ...], *, market: bool) -> dict[str, str]:
             if sessions[day] == "1":
                 result.update(_stocks(bs.query_all_stock(day=day), day))
             return result
-        finally:
-            with suppress(Exception):
-                bs.logout()
     except Exception:
         raise ValueError("BaoStock calendar or market observation unavailable") from None
 
