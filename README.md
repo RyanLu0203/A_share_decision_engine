@@ -8,6 +8,7 @@
 
 | 从这里开始 | 入口 |
 |---|---|
+| 看本月名单与行业情绪 | [V2.2 股票研究台](docs/MARKET_HEAT.md) · 月度优先与全榜、入场与风险摘要、行业热度和个股相对强度、独立新闻事件与 CSV 导出 |
 | 比较择时与新闻 | [V2.1 模拟验证与月度复盘](docs/VALIDATION_SIMULATION.md) · C 组与 R6 双基准、独立前瞻账本、DeepSeek 事件配对与逐月收益回撤归因 · [双版本核验](docs/VALIDATION_REPLAY.md) |
 | 诊股与模拟持仓 | [V2 工作台](docs/DIAGNOSIS_V2.md) · 前台连续更新、前复权日 K、支撑压力检验、EV/EBITDA、事件反证、104 组历史账户对照与本地模拟复盘 |
 | 查一只股票 | [V1.5 单股诊断](docs/SINGLE_STOCK_DIAGNOSIS.md) · 月榜、收盘观察、日月年 K、季度财报、独立五问、公告核验与可选 DeepSeek 事件研究 |
@@ -21,7 +22,7 @@
 
 ### 直接体验单股诊断
 
-运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、价格图、七项诊断、评分拆解、自选和报告导出。体验版不需要密钥。搜索 `DEMO001` 可看虚构的季度财报、事件与反面证据，切到「研究判断」查看五问。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
+运行后在浏览器中打开输出的 `html` 文件。用虚构公司体验月榜和日榜、入场与风险摘要、行业热度、个股强度、价格图、自选与报告导出。体验版不需要密钥。搜索 `DEMO001` 可看虚构的季度财报、事件与反面证据，切到「研究判断」查看五问。真实收盘版与按需联网核对的步骤见[单股诊断使用说明](docs/SINGLE_STOCK_DIAGNOSIS.md)。
 
 ```bash
 uv run --locked --no-dev ashare-decision diagnose build --sample

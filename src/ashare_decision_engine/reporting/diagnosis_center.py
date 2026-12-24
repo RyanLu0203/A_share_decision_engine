@@ -306,6 +306,7 @@ def build_center(layout: LakeLayout, data: Row) -> tuple[Path, Path]:
 # Earlier templates are replayable only with their exact historical payload and authority.
 _EARLIER = frozenset(
     {
+        "0c34bab16fba679c5bdde07ad0bcbc96ac43c9115fd7b4cab3e437747f10c967",
         "0d3260df913ba3072c048b7c5eacecee9866547ebb6d2a7931276b012e220c22",
         "687c215045dc4b983f036dc9067cf7e064f796f4b94894dca7c2cc8817c161c1",
         "cb7889a702fa6d86c7e5dc1444330e16e0a78466301e8c19e92701c6f7273356",
@@ -338,6 +339,10 @@ def _matches_view(layout: LakeLayout, data: Row, expected: str) -> bool:
         and prior.startswith(payload, len(header))
     ):
         return True
+    # Only the pinned earlier shells used the pre-heat payload. Never strip
+    # heat from a new page to make a damaged current view pass verification.
+    if "marketHeat" in view:
+        payload = escaped({k: v for k, v in view.items() if k != "marketHeat"})
     shell = _template(prior, payload)
     stamp = sha256_bytes(shell) if shell else ""
     if stamp in _EARLIER:
